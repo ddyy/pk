@@ -12,8 +12,8 @@ account — there is no hosted service to trust.
 | Product | Status | What it is |
 |---|---|---|
 | [pkvault](apps/pkvault) | shipped | Passkey-encrypted `.env` files for teams |
-| pknotes | separate repo, import planned | Encrypted notes; the read surface for pklinks |
-| pklinks | planned | Write-only encrypted link saver (browser extension → your Worker) |
+| pknotes | separate repo, import planned | Encrypted notes; optional pklinks integration |
+| pklinks | planned | Write-only encrypted link saver with its own reader (extension → your Worker) |
 | pkshare | planned | Self-deployed E2E file sharing (`npm create pkshare`) |
 
 ## Principles
