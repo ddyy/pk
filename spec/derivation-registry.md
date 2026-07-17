@@ -58,14 +58,19 @@ To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
 
 | `info` string | Purpose |
 |---|---|
-| `pklinks/index/v1` | per-bucket blind-index key `k_index` |
-| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` |
+| `pklinks/index/v1` | per-bucket blind-index key `k_index` (from bucket root) |
+| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` (from bucket root) |
+| `pklinks/data/v1` | per-bucket event-payload encryption key (from bucket root) |
+
+AAD/domain label reserved (not HKDF): `pklinks/event/v1` — the pk-native
+event envelope (SPEC-CORE §3.2).
 
 ### pkshare (planned)
 
-| `info` string | Purpose |
-|---|---|
-| `pkshare/filekey/v1` | per-file key derivation (team mode) |
+pkshare reserves **no** HKDF path. File keys are random per object and
+sealed to recipients via age; deriving them from a root would defeat
+per-file sealing and revocation. (`pkshare/filekey/v1`, briefly reserved
+here, is withdrawn — never shipped.)
 
 ### pknotes (planned)
 

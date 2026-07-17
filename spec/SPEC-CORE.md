@@ -37,19 +37,26 @@ strings referenced here are registered in `derivation-registry.md`.
 - `SETTLED` Bucket/team root: 32 random bytes, sealed to every member via age
   (pkvault seal/reseal/rotate machinery). Product keys derive from the root:
   `pklinks/index/v1` → `k_index`, `pklinks/meta/v1` → `k_meta`,
-  `pkshare/filekey/v1` → per-file wrap (final strings registered before M0
-  code). Uniform for personal and shared buckets — one code path.
-- `DECIDE` §2.3 Root-blob storage & backup: where sealed root blobs live
-  (server table? inside the event log? both?), how a new device obtains them,
-  and the recovery story given that identity alone no longer restores
-  everything. Candidate: roots are `bucket-op` events in the log, so every
-  replica and every `.pklinks` export carries them.
-- `SETTLED` §2.4 Rotation: bucket-root rotation re-derives `k_index`/`k_meta`,
-  reader re-uploads blind indexes under incremented `key_version`; old rows
-  redacted after migration.
-- `DECIDE` member removal semantics: rotation is forward-secrecy only — the
-  removed member had decryption capability over prior ciphertext; state this
-  or design re-encryption.
+  `pklinks/data/v1` → event-payload key (final strings registered before M0
+  code). pkshare file keys are **not** derived — random per file, sealed to
+  recipients via age; derivation from a root would defeat per-file
+  sealing/revocation. Uniform for personal and shared buckets — one code path.
+- `SETTLED` §2.3 Root-blob storage: sealed roots are `bucket-op` events in
+  the log, so every replica and every `.pklinks` export carries them — an
+  archive plus your identity is always sufficient for recovery. `DECIDE`
+  only the new-device bootstrap ordering (fetch bucket-ops first, then
+  replay).
+- `SETTLED` §2.4 Rotation & revocation — two distinct guarantees, named:
+  - **Forward revocation** (default, cheap): rotate the root, reseal to
+    remaining members, re-derive keys, re-upload blind indexes under
+    incremented `key_version`. New events are protected. Old ciphertext
+    remains readable to anyone who kept the old root or already copied
+    ciphertext — rotation does NOT re-protect it.
+  - **Retroactive rotation** (explicit, expensive): reader-driven
+    decrypt-and-re-encrypt of every affected event/object under new keys,
+    old rows redacted after migration. Offered as a deliberate operation
+    with its cost stated, never implied by "rotate". Same two-guarantee
+    framing applies to pkshare recipients (§8).
 
 ## 3. Event log (pklinks; pkshare reuses the envelope where it fits)
 
@@ -57,21 +64,35 @@ strings referenced here are registered in `derivation-registry.md`.
   interface: `capture`, `edit-meta`, `tombstone`, `redact`, `bucket-op`.
   Backends: browser cache (queue only, evictable), portable `.pklinks` file
   (= versioned serialized log; import = replay), Cloudflare sync adapter.
-- `DECIDE` §3.2 Envelope format: bytes on the wire. Fields at minimum:
-  `deviceId`, `seq` (per-device, idempotency + ordering), `bucket_hmac`,
-  `type`, `key_version`, ciphertext. AEAD binds `bucket_hmac` + `url_hmac`
-  (+ `deviceId`/`seq`?) as AAD so a server relabeling rows causes decryption
-  failure. Merge rules: captures = union; `edit-meta` = LWW — define the
-  clock (per-device seq? hybrid logical clock?).
+- `SETTLED` §3.2 Envelope construction: **pk-native AEAD, not age** — age v1
+  exposes no application-controlled AAD, and supplying one to its ChaCha
+  would produce a non-age format. Events use ChaCha20-Poly1305 under the
+  root-derived event key with domain label `pklinks/event/v1` and
+  AAD = `bucket_hmac ‖ url_hmac ‖ deviceId ‖ seq`, so server
+  relabeling/swapping causes decryption failure. age is reserved for sealing
+  (§6). Ordering: `(deviceId, seq)` gives idempotency and per-device order
+  only; LWW `edit-meta` events carry a hybrid logical clock with `deviceId`
+  as the deterministic tie-breaker; captures merge by union.
+- `DECIDE` §3.2b exact byte framing of the envelope and the HLC encoding.
 - `SETTLED` §3.3 Deletion: `tombstone` hides; `redact` obligates every
   replica to drop payload bytes within the retention window, and the server
   to delete ciphertext. Append-only without redaction can never forget a URL.
+  The guarantee is scoped to **cooperating replicas after synchronization** —
+  offline replicas and previously exported archives are unreachable by
+  construction. A durable anti-resurrection marker (redacted event ids)
+  survives compaction; importing an old `.pklinks` archive drops redacted
+  events on replay instead of resurrecting them.
 - `DECIDE` §3.4 Compaction: when replicas rewrite the log (redactions,
   superseded edits), and what `.pklinks` export includes.
-- `DECIDE` §3.5 Mode-1 plumbing: extension ↔ reader are different origins, no
-  shared storage. Default answer: FSA-file-backed PWA reader (Chromium now,
-  v1.x), events via runtime messaging; fallback: reader as extension page.
-  Pick one, spec the failure modes (reader never opened; queue eviction).
+- `SETTLED` §3.5 Release scoping: first release ships modes 2+3 (CF sync +
+  local replica + `.pklinks` archive). True local-only (mode 1) is v1.x and
+  requires BOTH the FSA-backed vault and the extension→reader transport,
+  shipped together — until then durable day-to-day operation needs a CF
+  deployment, and docs say so.
+- `DECIDE` §3.5b Mode-1 plumbing: extension ↔ reader are different origins,
+  no shared storage. Default answer: FSA-file-backed PWA reader (Chromium),
+  events via runtime messaging; fallback: reader as extension page. Pick
+  one, spec the failure modes (reader never opened; queue eviction).
 
 ## 4. Sync protocol (mode 2)
 
@@ -88,17 +109,24 @@ strings referenced here are registered in `derivation-registry.md`.
   reader token (full: delete, revoke, token mgmt), pkshare `upload-only`.
   Passkeys unlock keys; tokens authenticate to Workers. No WebAuthn-to-server
   protocol in v1.
-- `DECIDE` token format (random 256-bit vs signed/structured), storage
-  (hash in D1), rotation/expiry policy, and the D1 token-table schema —
-  precedes every Worker schema.
+- `SETTLED` Bootstrap: the installer generates a one-time root/admin token,
+  stores only its hash in D1, and displays the secret exactly once.
+  Registering any later scoped token requires the admin token. No other
+  path mints tokens.
+- `DECIDE` token format (random 256-bit vs signed/structured), hash
+  function, admin-token expiry/rotation, replay and rate controls, and the
+  D1 token-table schema — precedes every Worker schema.
 
 ## 6. Wire formats
 
-- `SETTLED` age v1 wire format kept (interop is the point); ChaCha20-Poly1305
-  via `@noble/ciphers` (audited pure-JS) — WebCrypto lacks ChaCha; X25519 via
+- `SETTLED` age v1 wire format kept **for sealing and file payloads only**:
+  identity wraps, bucket-root sealing to members, pkshare Mode A file-key
+  stanzas, and pkshare payload STREAM (truncation-safe, CLI-interoperable).
+  pklinks events are the pk-native envelope of §3.2 — age has no AAD slot,
+  and events were never meant to be age files. ChaCha20-Poly1305 via
+  `@noble/ciphers` (audited pure-JS) — WebCrypto lacks ChaCha; X25519 via
   WebCrypto where available, noble fallback per compat spike. Node impl in
   `apps/pkvault` is the reference and generates shared vectors.
-- `SETTLED` Streaming: age STREAM for pkshare payloads (truncation-safe).
 - `DECIDE` `.pklinks` container framing (magic, version, log encoding) and
   the pkshare R2 object layout (single object vs chunk-set).
 - `DECIDE` pkshare Mode B password KDF: PBKDF2-SHA256 ≥600k baseline vs
@@ -116,11 +144,24 @@ strings referenced here are registered in `derivation-registry.md`.
 ## 8. Enforcement invariants (pkshare)
 
 - `SETTLED` Burn/count: one atomic conditional D1 update, object streams
-  through the Worker via R2 binding — no presigned reads. Burn consumed on
-  first byte; Range disabled for burn/counted objects. Senders always
-  authenticated (§5); operator's D1 maps sender → object for abuse response.
+  through the Worker via R2 binding — no presigned reads. Burn is consumed
+  when the **authorization commits** (atomic update succeeds, response
+  starts) — the Worker cannot prove receipt, so the guarantee is "one
+  authorized download attempt". Range disabled for burn/counted objects.
+  Senders always authenticated (§5); operator's D1 maps sender → object for
+  abuse response.
+- `SETTLED` Object lifecycle: `status ∈ {uploading, ready, expired, burned}`
+  with `object_key`, `expires_at`, `uploader_token_id`, `completed_at` in
+  D1. Download authorization additionally requires `status = 'ready' AND
+  expires_at > now`. A cleanup job deletes expired objects from R2 and
+  reconciles abandoned rows (R2 auto-aborts incomplete multipart uploads
+  after 7 days; application records need their own reconciliation).
+- Revocation of Mode A recipients follows §2.4's two-guarantee framing:
+  reseal is forward-only; retroactive = re-encrypt under fresh file keys.
 
 ## Open compat-spike inputs (gate 2)
 noble-ChaCha throughput target (~100 MB/s?), WebCrypto X25519 matrix (MV3
-worker / Safari), PRF in MV3 workers + Safari, PBKDF2 vs Argon2id-WASM, FSA
-persistent-handle behavior across restarts.
+worker / Safari), passkey PRF in the reader PWA and extension pages incl.
+Safari (WebAuthn's `PublicKeyCredential` is Window-only — it does not exist
+in workers, and the write-only background worker never needs it), PBKDF2 vs
+Argon2id-WASM, FSA persistent-handle behavior across restarts.
