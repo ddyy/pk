@@ -49,20 +49,26 @@ test("agent: first request runs ONE ceremony; later requests are silent; lock fo
 
   const agent = await startAgent({ home, label: "daniel", bridgeOpts });
   try {
-    const r1 = await agentRequest(home, { op: "identity" });
+    const r1 = await agentRequest(home, { op: "recipient" });
     assert.equal(r1.ok, true);
     assert.equal(r1.recipient, recipient);
     assert.equal(ceremonies.n, 2, "one unlock ceremony");
-    const r2 = await agentRequest(home, { op: "identity" });
+    const r2 = await agentRequest(home, { op: "recipient" });
     assert.equal(r2.ok, true);
     assert.equal(ceremonies.n, 2, "cached — no new ceremony");
-    assert.equal(age.encodeRecipient(age.publicFromScalar(Buffer.from(r2.scalar, "base64"))), recipient);
+    assert.equal(r2.recipient, recipient);
+    assert.equal(r2.scalar, undefined, "no scalar in any reply");
+
+    const refused = await agentRequest(home, { op: "identity" });
+    assert.equal(refused.ok, false, "agent refuses to release the scalar");
+    assert.equal(refused.code, "E_AGENT_REFUSED");
+    assert.equal(refused.scalar, undefined);
 
     const st = await agentRequest(home, { op: "status" });
     assert.equal(st.unlocked, true);
     await agentRequest(home, { op: "lock" });
     assert.equal((await agentRequest(home, { op: "status" })).unlocked, false);
-    await agentRequest(home, { op: "identity" });
+    await agentRequest(home, { op: "recipient" });
     assert.equal(ceremonies.n, 3, "post-lock request re-ceremonies");
   } finally {
     await agent.close();
@@ -84,11 +90,11 @@ test("agent: ttl expiry forces a new ceremony", async () => {
   const { bridgeOpts } = await setUpIdentity(home, ceremonies);
   const agent = await startAgent({ home, label: "daniel", bridgeOpts, ttlMs: 50 });
   try {
-    await agentRequest(home, { op: "identity" });
+    await agentRequest(home, { op: "recipient" });
     assert.equal(ceremonies.n, 2);
     await new Promise((r) => setTimeout(r, 80));
     assert.equal((await agentRequest(home, { op: "status" })).unlocked, false, "expired");
-    await agentRequest(home, { op: "identity" });
+    await agentRequest(home, { op: "recipient" });
     assert.equal(ceremonies.n, 3, "re-ceremony after ttl");
   } finally {
     await agent.close();
@@ -102,9 +108,9 @@ test("agent: concurrent first requests share one ceremony", async () => {
   const agent = await startAgent({ home, label: "daniel", bridgeOpts });
   try {
     const [a, b, c] = await Promise.all([
-      agentRequest(home, { op: "identity" }),
-      agentRequest(home, { op: "identity" }),
-      agentRequest(home, { op: "identity" }),
+      agentRequest(home, { op: "recipient" }),
+      agentRequest(home, { op: "recipient" }),
+      agentRequest(home, { op: "recipient" }),
     ]);
     assert.ok(a.ok && b.ok && c.ok);
     assert.equal(ceremonies.n, 2, "exactly one unlock ceremony for three concurrent clients");
@@ -126,7 +132,7 @@ test("agent: explicit lock cancels an in-flight ceremony result", async () => {
     bridgeOpts: { openBrowser: (url) => { pendingUrl = url; sawCeremony(); } },
   });
   try {
-    const identityReply = agentRequest(home, { op: "identity" });
+    const identityReply = agentRequest(home, { op: "recipient" });
     await opened;
     await agentRequest(home, { op: "lock" });
     simulatePage(pendingUrl);
@@ -152,7 +158,7 @@ test("agent: committed identity blob enables clone + tap without the global blob
 
   const agent = await startAgent({ home, label: "daniel", repoRoot: cwd, bridgeOpts });
   try {
-    const reply = await agentRequest(home, { op: "identity" });
+    const reply = await agentRequest(home, { op: "recipient" });
     assert.equal(reply.ok, true);
     assert.equal(reply.recipient, recipient);
   } finally {

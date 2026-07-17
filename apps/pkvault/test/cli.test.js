@@ -191,6 +191,30 @@ test("run injects the vault env into the child process only", () => {
   assert.equal(process.env.DATABASE_URL, undefined, "parent env untouched");
 });
 
+test("run: the child never sees PKVAULT_IDENTITY(_FILE)", () => {
+  const { cwd } = initialized();
+  process.env.PKVAULT_IDENTITY = A.identity;
+  process.env.PKVAULT_IDENTITY_FILE = "/nonexistent";
+  try {
+    const status = cli.run({
+      cwd, env: envA,
+      argv: ["node", "-e", "process.exit(process.env.PKVAULT_IDENTITY === undefined && process.env.PKVAULT_IDENTITY_FILE === undefined ? 0 : 1)"],
+    });
+    assert.equal(status, 0, "identity env vars are stripped from the child");
+  } finally {
+    delete process.env.PKVAULT_IDENTITY;
+    delete process.env.PKVAULT_IDENTITY_FILE;
+  }
+});
+
+test("export stdout preserves trailing whitespace in the last value", () => {
+  const { cwd } = initialized();
+  cli.set({ cwd, io: mkIo(), name: "TRAILING", valueBuf: Buffer.from("spaces  "), env: envA });
+  const io = mkIo();
+  cli.exportPlain({ cwd, io, env: envA });
+  assert.ok(io.text().endsWith("TRAILING=spaces  "), "trailing spaces of the final value survive export");
+});
+
 test("public requires interactive confirmation; declined and non-interactive refuse", () => {
   const { cwd } = initialized();
   throwsCode(() => cli.classify({ cwd, io: mkIo({ interactive: false }), name: "API_HOST", to: "public", env: envA }), "E_GUARD_NONINTERACTIVE");

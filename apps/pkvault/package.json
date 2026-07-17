@@ -1,6 +1,6 @@
 {
   "name": "pkvault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Passkey-encrypted .env files for teams.",
   "bin": {
     "pkvault": "cli.js"
@@ -9,7 +9,9 @@
     "cli.js",
     "src/",
     "web/index.html",
-    "scripts/release-page.mjs"
+    "scripts/release-page.mjs",
+    "web/_headers",
+    "wrangler.jsonc"
   ],
   "scripts": {
     "test": "node --test",

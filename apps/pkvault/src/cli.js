@@ -181,14 +181,31 @@ function resolveIdentity(env = process.env) {
   }
   // agent path: sync commands consult the async socket via a spawned helper.
   // First request of the day blocks here while the agent runs the ceremony.
+  // The agent never releases the identity scalar: it answers op:"recipient"
+  // and performs op:"unseal" itself, so a same-uid process can *use* the
+  // unlocked identity but not exfiltrate it.
   const home = env.PKVAULT_HOME ?? defaultHome();
   if (fs.existsSync(path.join(home, "agent.sock"))) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, "agent-client.js"), home], { encoding: "utf8", timeout: 180_000 });
-    let reply = null;
-    try { reply = JSON.parse(r.stdout); } catch {}
-    if (reply?.ok) return Buffer.from(reply.scalar, "base64");
-    if (reply?.code && reply.code !== "E_AGENT_UNAVAILABLE")
-      throw err("E_NO_IDENTITY", `agent: ${reply.message ?? reply.code}`);
+    const ask = (req) => {
+      const r = spawnSync(process.execPath, [path.join(__dirname, "agent-client.js"), home, JSON.stringify(req)], { encoding: "utf8", timeout: 180_000 });
+      let reply = null;
+      try { reply = JSON.parse(r.stdout); } catch {}
+      return reply;
+    };
+    const first = ask({ op: "recipient" });
+    if (first?.ok)
+      return {
+        agent: true,
+        recipient: first.recipient,
+        unseal(sealed, recipients) {
+          const reply = ask({ op: "unseal", sealed: Buffer.from(sealed).toString("base64"), recipients });
+          if (reply?.ok) return Buffer.from(reply.fk, "base64");
+          if (reply?.code === "E_UNSEAL") throw new Error("ENVELOPE_NO_MATCH");
+          throw err("E_NO_IDENTITY", `agent: ${reply?.message ?? reply?.code ?? "bad agent reply"}`);
+        },
+      };
+    if (first?.code && first.code !== "E_AGENT_UNAVAILABLE")
+      throw err("E_NO_IDENTITY", `agent: ${first.message ?? first.code}`);
   }
   throw err("E_NO_IDENTITY", "no identity available: start `pkvault agent --label <l>` or set PKVAULT_IDENTITY(-_FILE)");
 }
@@ -527,8 +544,8 @@ function localInit({ cwd, io, from = null, env, localVault = ".env.local.pkvault
   assertNotReserved(localVault, "personal vault");
   if (norm(localVault) === norm(cfg0.vault)) throw err("E_PATH_RESERVED", "personal vault must differ from the team vault");
   const LOCAL_MARKER = ".pkvault/local-init-pending";
-  const scalar = resolveIdentity(env);
-  const recipient = agelib.encodeRecipient(agelib.publicFromScalar(scalar));
+  const id = resolveIdentity(env);
+  const recipient = id.agent === true ? id.recipient : agelib.encodeRecipient(agelib.publicFromScalar(id));
   const recipients = [{ label: "me", recipient, key: agelib.decodeRecipient(recipient) }];
   const lfault = (step) => { if (faultAfter === step) throw err("E_SIMULATED_CRASH", step); };
   // #4: control-file .gitignore before the lock/markers.
@@ -624,7 +641,11 @@ function run({ cwd, env, argv }) {
     try { localEnv = fmt.runEnv(loadLocal(cfg), scalar); } catch (e) { if (e.code !== "E_UNSEAL") throw e; }
   }
   // the child runs where the user is; personal layer wins over team (dotenv semantics)
-  const r = spawnSync(argv[0], argv.slice(1), { cwd, env: { ...process.env, ...vaultEnv, ...localEnv }, stdio: "inherit" });
+  const childEnv = { ...process.env, ...vaultEnv, ...localEnv };
+  // never leak the long-term identity into arbitrary child processes
+  delete childEnv.PKVAULT_IDENTITY;
+  delete childEnv.PKVAULT_IDENTITY_FILE;
+  const r = spawnSync(argv[0], argv.slice(1), { cwd, env: childEnv, stdio: "inherit" });
   return r.status ?? 1;
 }
 
@@ -658,7 +679,9 @@ function exportPlain({ cwd, io, env, to = null, iWantPlaintextOnDisk = false }) 
     else lines.push(`${e.name}=${values.get(e.name)}`);
   }
   const text = lines.join("\n") + "\n";
-  if (!to) return io.out(text.trimEnd());
+  // strip exactly the newline we appended — trimEnd() would also eat trailing
+  // whitespace that is part of the last value, corrupting the export
+  if (!to) return io.out(text.slice(0, -1));
   if (!iWantPlaintextOnDisk)
     throw err("E_EXPORT_GATED", "writing plaintext to disk requires --i-want-plaintext-on-disk (stdout needs no flag)");
   // #4: even with the flag, never overwrite the authenticated vault, the

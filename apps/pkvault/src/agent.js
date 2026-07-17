@@ -4,15 +4,18 @@
 // memory until TTL, sleep, or an explicit lock. Zeroed on lock (best-effort —
 // Node memory honesty per SPEC/PLAN; V8 gives no mlock).
 //
-// v1 trust boundary, stated plainly: the agent returns the scalar to same-uid
-// clients over a 0600 unix socket. That is the same *capability* boundary as
-// ssh-agent's socket (any same-user process may use the key); V2 hardening
-// moves the unseal operation into the agent and never releases the scalar —
-// which is also what confirm-mode (PLAN Phase 4) requires.
+// Trust boundary: the agent NEVER releases the identity scalar. Same-uid
+// clients over the 0600 unix socket may *use* the unlocked identity —
+// op:"unseal" unwraps a file key inside the agent, op:"recipient" returns
+// public info — but cannot exfiltrate it. (op:"identity" is refused; it
+// existed pre-0.1.1 and returned the raw scalar, ssh-agent-style.) A
+// same-uid attacker can still unseal files while the agent is unlocked;
+// what they can no longer do is silently copy the long-term key.
 
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
+const age = require("./age");
 
 class AgentError extends Error {
   constructor(code, message) {
@@ -104,19 +107,41 @@ function startAgent({ home, label, repoRoot = null, ttlMs = 12 * 3600 * 1000, br
     });
   });
 
+  async function withUnlock(fn) {
+    {
+      const requestGeneration = lockGeneration;
+      unlockChain = unlockChain.then(
+        () => ensureUnlocked(requestGeneration),
+        () => ensureUnlocked(requestGeneration),
+      );
+    }
+    await unlockChain;
+    if (!unlocked()) throw err("E_AGENT_LOCKED", "unlock did not complete");
+    return fn();
+  }
+
   async function handle(msg) {
     switch (msg.op) {
       case "identity":
-        {
-          const requestGeneration = lockGeneration;
-          unlockChain = unlockChain.then(
-            () => ensureUnlocked(requestGeneration),
-            () => ensureUnlocked(requestGeneration),
-          );
-        }
-        await unlockChain;
-        if (!unlocked()) throw err("E_AGENT_LOCKED", "unlock did not complete");
-        return { scalar: scalar.toString("base64"), label, recipient };
+        throw err("E_AGENT_REFUSED", "this agent does not release the identity scalar; use op:\"unseal\" or op:\"recipient\"");
+      case "recipient":
+        return withUnlock(() => ({ recipient, label }));
+      case "unseal": {
+        const sealed = Buffer.from(String(msg.sealed ?? ""), "base64");
+        const n = msg.recipients;
+        if (sealed.length === 0 || !Number.isInteger(n) || n < 1 || n > 256)
+          throw err("E_AGENT_PROTO", "unseal needs sealed (base64) and recipients (integer 1..256)");
+        return withUnlock(() => {
+          let fk;
+          try {
+            fk = age.decrypt(sealed, scalar, n);
+          } catch (e) {
+            if (e.message === "ENVELOPE_NO_MATCH") throw err("E_UNSEAL", "identity cannot unseal this envelope");
+            throw err("E_ENVELOPE", e.message);
+          }
+          return { fk: fk.toString("base64"), label, recipient };
+        });
+      }
       case "status":
         return { unlocked: unlocked(), label, expiresAt: unlocked() ? expiresAt : null };
       case "lock":

@@ -197,10 +197,15 @@ function verifyMac(bytes, parsed, macKey) {
 }
 
 // --- unseal (SPEC §5 strict reader) -------------------------------------------------------
-function unsealFK(parsed, identityScalar) {
+// `identity` is either a raw scalar Buffer (PKVAULT_IDENTITY machine path) or
+// an agent handle { agent: true, recipient, unseal(sealed, n) } — the agent
+// performs the unwrap itself and never releases the scalar.
+function unsealFK(parsed, identity) {
   let fk;
   try {
-    fk = age.decrypt(parsed.sealed, identityScalar, parsed.recipients.length);
+    fk = identity && identity.agent === true
+      ? identity.unseal(parsed.sealed, parsed.recipients.length)
+      : age.decrypt(parsed.sealed, identity, parsed.recipients.length);
   } catch (e) {
     if (e.message === "ENVELOPE_NO_MATCH") throw err("E_UNSEAL", "identity cannot unseal this file");
     throw err("E_ENVELOPE", e.message);
