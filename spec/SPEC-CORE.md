@@ -82,10 +82,14 @@ strings referenced here are registered in `derivation-registry.md`.
   back it up outside server-controlled state; genesis self-signing then
   serves consistency, the handle serves trust.
   Signatures cover the **complete canonical operation**, not a
-  hand-picked tuple: `Ed25519.Sign(admin_sk, "pkgroup/bucketop-sig/v1" ‖
-  canonical_unsigned_bucket_op)` — the domain-separated canonical bytes
-  are signed **directly** (Ed25519 takes arbitrary-length messages; no
-  prehash, no prehash ambiguity). All structural hashes — `genesis_hash`,
+  hand-picked tuple: `Ed25519.Sign(admin_sk, len("pkgroup/bucketop-sig/v1")
+  ‖ "pkgroup/bucketop-sig/v1" ‖ canonical_unsigned_bucket_op)` — the
+  domain is **length-delimited, never raw-concatenated** (raw `domain ‖
+  message` permits future prefix collisions like `v1` vs `v10`; the same
+  rule applies to every signature domain, including the successor
+  acceptance in §2.4d), and the canonical bytes are signed **directly**
+  (Ed25519 takes arbitrary-length messages; no prehash, no prehash
+  ambiguity). All structural hashes — `genesis_hash`,
   previous-op hash, sealed-root hash, ciphertext hashes — are
   **SHA-256 (32 bytes) over the exact canonical serialized bytes** of the
   referenced structure. The canonical form includes
@@ -170,7 +174,14 @@ strings referenced here are registered in `derivation-registry.md`.
   different bytes and trip the content binding below** — so the reader
   **durably persists the completed current-epoch envelope before first
   send and retries those exact bytes until acknowledged**; a
-  lost-response test vector exercises this path. Idempotency is
+  lost-response test vector exercises this path. The salvage transition
+  also writes a **durable salvage record** `(deviceId, seq,
+  original_ciphertext_hash → live event id)` — the extension owns the
+  original queue and never sees the reader's result, so when it retries
+  the *original* old-epoch bytes, the Worker matches the recorded
+  original hash and answers `salvaged: true` (an acknowledgment, not the
+  conflict below); the extension then drops its queue entry. Salvage
+  records persist for at least the extension-queue retention window. Idempotency is
   **content-bound**: an existing live `(deviceId, seq)` counts as success
   only if its canonical ciphertext hash matches; a different payload is a
   hard conflict, surfaced, never silently resolved. The quarantine delete is predicated
@@ -189,10 +200,13 @@ strings referenced here are registered in `derivation-registry.md`.
   rows approach retention or epoch-range limits; expiry after warnings is
   visible, never silent. "Source of truth" is qualified precisely: the
   queue is `storage.local` with the `unlimitedStorage` permission
-  (default quota is ~10 MB without it), with defined backpressure when
-  quota nears — but Chrome **clears `storage.local` on uninstall**, so
-  the retention guarantee ends at extension uninstall, and the docs say
-  so. Saves keep working during rotation lag. Caveat
+  (default quota is ~10 MB without it). With `unlimitedStorage` Chrome
+  exempts the extension from quota, so "backpressure" is
+  **application-level**: a soft byte/count ceiling measured via
+  `getBytesInUse()`, warnings as it nears, refuse-new-saves (visibly) at
+  the ceiling, and any failed write surfaces as a failed save — never a
+  silent drop. Chrome **clears `storage.local` on uninstall**, so the
+  retention guarantee ends at extension uninstall, and the docs say so. Saves keep working during rotation lag. Caveat
   stated: quarantined events are sealed to the old recipient set until
   salvaged (see §2.4's precise revocation cutoff).
 - `SETTLED` §2.4c New-member history: membership means **"from now on"** by
