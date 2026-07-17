@@ -59,10 +59,10 @@ To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
 | `info` string | Purpose |
 |---|---|
 | `pklinks/index/v1` | per-bucket blind-index key `k_index` (from bucket root) |
-| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` (from bucket root) |
-| `pklinks/data/v1` | per-bucket event-payload encryption key (from bucket root) |
+| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` — **may be withdrawn before M0**: random public bucket ids likely obsolete HMAC labels (SPEC-CORE §2.3b) |
+| `pklinks/data/v1` | per-event payload key — IKM is the **random event seed**, never the bucket root (a root-derived payload key would give the write-only extension decrypt capability; SPEC-CORE §3.2) |
 
-AAD/domain label reserved (not HKDF): `pklinks/event/v1` — the pk-native
+AAD/domain label reserved (not HKDF): `pklinks/event/v1` — the hybrid
 event envelope (SPEC-CORE §3.2).
 
 ### pkshare (planned)

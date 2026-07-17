@@ -35,17 +35,28 @@ strings referenced here are registered in `derivation-registry.md`.
   roots; it is never the root of collaborative data (two users cannot HKDF
   their way from different identities to the same key).
 - `SETTLED` Bucket/team root: 32 random bytes, sealed to every member via age
-  (pkvault seal/reseal/rotate machinery). Product keys derive from the root:
-  `pklinks/index/v1` → `k_index`, `pklinks/meta/v1` → `k_meta`,
-  `pklinks/data/v1` → event-payload key (final strings registered before M0
-  code). pkshare file keys are **not** derived — random per file, sealed to
-  recipients via age; derivation from a root would defeat per-file
+  (pkvault seal/reseal/rotate machinery). Write keys derive from the root:
+  `pklinks/index/v1` → `k_index`, `pklinks/meta/v1` → `k_meta` (final strings
+  registered before M0 code). **Payload keys never derive from roots**:
+  event-payload keys derive from random per-event seeds (`pklinks/data/v1`,
+  §3.2) and pkshare file keys are random per file, sealed to recipients via
+  age — a root-derived symmetric payload key would give the write-only
+  extension decrypt capability over all history, and would defeat per-file
   sealing/revocation. Uniform for personal and shared buckets — one code path.
-- `SETTLED` §2.3 Root-blob storage: sealed roots are `bucket-op` events in
-  the log, so every replica and every `.pklinks` export carries them — an
-  archive plus your identity is always sufficient for recovery. `DECIDE`
-  only the new-device bootstrap ordering (fetch bucket-ops first, then
-  replay).
+- `SETTLED` §2.3 Root-blob storage: sealed roots travel as `bucket-op`
+  events in the log, so every replica and every `.pklinks` export carries
+  them — an archive plus your identity is always sufficient for recovery.
+  **Root-distribution events use their own envelope sealed directly to
+  member identities, never the event envelope** — encrypting them under a
+  root-derived key is a bootstrap cycle (a new device cannot decrypt the
+  event containing the root it needs). They must be discoverable before any
+  root-derived value exists, so buckets are addressed by a **random public
+  bucket id**, and bucket names live inside the encrypted payload.
+- `DECIDE` §2.3b root-distribution envelope framing, bucket-id size/format,
+  new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
+  then replay), and whether `HMAC(k_meta, name)` labels retain any purpose
+  now that bucket ids are random (if not, `pklinks/meta/v1` is withdrawn
+  before M0 rather than registered-and-unused).
 - `SETTLED` §2.4 Rotation & revocation — two distinct guarantees, named:
   - **Forward revocation** (default, cheap): rotate the root, reseal to
     remaining members, re-derive keys, re-upload blind indexes under
@@ -64,24 +75,40 @@ strings referenced here are registered in `derivation-registry.md`.
   interface: `capture`, `edit-meta`, `tombstone`, `redact`, `bucket-op`.
   Backends: browser cache (queue only, evictable), portable `.pklinks` file
   (= versioned serialized log; import = replay), Cloudflare sync adapter.
-- `SETTLED` §3.2 Envelope construction: **pk-native AEAD, not age** — age v1
-  exposes no application-controlled AAD, and supplying one to its ChaCha
-  would produce a non-age format. Events use ChaCha20-Poly1305 under the
-  root-derived event key with domain label `pklinks/event/v1` and
-  AAD = `bucket_hmac ‖ url_hmac ‖ deviceId ‖ seq`, so server
-  relabeling/swapping causes decryption failure. age is reserved for sealing
-  (§6). Ordering: `(deviceId, seq)` gives idempotency and per-device order
-  only; LWW `edit-meta` events carry a hybrid logical clock with `deviceId`
-  as the deterministic tie-breaker; captures merge by union.
-- `DECIDE` §3.2b exact byte framing of the envelope and the HLC encoding.
+- `SETTLED` §3.2 Envelope construction: **hybrid seal, pk-native** — two
+  constraints force it: age v1 exposes no application-controlled AAD, and a
+  shared symmetric event key would let the write-only extension decrypt all
+  history. Per event:
+  1. generate a random 32-byte event seed (CSPRNG);
+  2. seal the seed to the bucket's age recipients (X25519 stanzas);
+  3. derive the payload key: HKDF-SHA256(seed, info=`pklinks/data/v1`);
+  4. encrypt with ChaCha20-Poly1305, **nonce = constant zero** — safe
+     because the key is single-use (age's own file-key argument); a fresh
+     key per event also removes cross-device nonce-collision concerns;
+  5. AAD = canonical **length-delimited** encoding of:
+     `pklinks/event/v1` ‖ envelope_version ‖ event_type ‖ key_version ‖
+     bucket_id ‖ url_hmac (optional, present for captures) ‖ deviceId ‖ seq
+     — every field authenticated, including label, type, and key_version;
+  6. discard the seed. The extension can encrypt but never recover stored
+     event keys; the reader unseals seeds with the identity.
+  Ordering: `(deviceId, seq)` gives idempotency and per-device order only;
+  LWW `edit-meta` events carry a hybrid logical clock with `deviceId` as
+  the deterministic tie-breaker; captures merge by union.
+- `DECIDE` §3.2b exact byte framing (stanza layout, length-prefix encoding,
+  HLC encoding). **Blocks M0**, not M1 — nonce and AAD construction are
+  part of the crypto core's public API and test vectors.
 - `SETTLED` §3.3 Deletion: `tombstone` hides; `redact` obligates every
   replica to drop payload bytes within the retention window, and the server
   to delete ciphertext. Append-only without redaction can never forget a URL.
   The guarantee is scoped to **cooperating replicas after synchronization** —
   offline replicas and previously exported archives are unreachable by
   construction. A durable anti-resurrection marker (redacted event ids)
-  survives compaction; importing an old `.pklinks` archive drops redacted
-  events on replay instead of resurrecting them.
+  survives compaction, and the **server retains markers indefinitely** (they
+  are compact) so stale clients can never re-upload deleted events.
+  Importing an old archive into a replica that has the markers (or syncs)
+  drops redacted events on replay. Honest limit: a *standalone* restore of a
+  pre-redaction archive, with no marker set to consult, necessarily
+  restores its historical state until it synchronizes.
 - `DECIDE` §3.4 Compaction: when replicas rewrite the log (redactions,
   superseded edits), and what `.pklinks` export includes.
 - `SETTLED` §3.5 Release scoping: first release ships modes 2+3 (CF sync +
@@ -109,28 +136,38 @@ strings referenced here are registered in `derivation-registry.md`.
   reader token (full: delete, revoke, token mgmt), pkshare `upload-only`.
   Passkeys unlock keys; tokens authenticate to Workers. No WebAuthn-to-server
   protocol in v1.
-- `SETTLED` Bootstrap: the installer generates a one-time root/admin token,
-  stores only its hash in D1, and displays the secret exactly once.
-  Registering any later scoped token requires the admin token. No other
-  path mints tokens.
+- `SETTLED` Bootstrap: the installer generates a strictly **one-use
+  bootstrap token** (hash-only in D1, secret displayed exactly once) whose
+  sole capability is creating the first **renewable admin token**. The admin
+  token registers scoped tokens and can rotate itself; losing it means
+  re-running the bootstrap path, not recovering a permanent root secret.
+  No other path mints tokens. Reusable bearer tokens get expiry,
+  revocation, rate limiting, and idempotent request handling — not
+  replay-proofing, which bearer schemes cannot provide.
 - `DECIDE` token format (random 256-bit vs signed/structured), hash
   function, admin-token expiry/rotation, replay and rate controls, and the
   D1 token-table schema — precedes every Worker schema.
 
 ## 6. Wire formats
 
-- `SETTLED` age v1 wire format kept **for sealing and file payloads only**:
-  identity wraps, bucket-root sealing to members, pkshare Mode A file-key
-  stanzas, and pkshare payload STREAM (truncation-safe, CLI-interoperable).
-  pklinks events are the pk-native envelope of §3.2 — age has no AAD slot,
-  and events were never meant to be age files. ChaCha20-Poly1305 via
+- `SETTLED` age v1 wire format kept **for sealing and file payloads**:
+  bucket-root sealing to members, event-seed stanzas (§3.2), pkshare file
+  payloads (Mode A X25519 stanzas + STREAM; Mode B scrypt stanza whose
+  passphrase is the 256-bit fragment secret, optionally ‖ user password at
+  a raised work factor — a raw symmetric fragment key would not be a valid
+  age file; the scrypt route keeps both modes CLI-decryptable and retires
+  the PBKDF2/Argon2id question, scrypt being age-native and memory-hard).
+  Identity `.wrap` blobs are **not** age files — they are pkvault's own
+  AES-GCM format under the PRF-derived KEK (SPEC-IDENTITY). pklinks event
+  envelopes are the hybrid construction of §3.2. ChaCha20-Poly1305 via
   `@noble/ciphers` (audited pure-JS) — WebCrypto lacks ChaCha; X25519 via
   WebCrypto where available, noble fallback per compat spike. Node impl in
   `apps/pkvault` is the reference and generates shared vectors.
 - `DECIDE` `.pklinks` container framing (magic, version, log encoding) and
   the pkshare R2 object layout (single object vs chunk-set).
-- `DECIDE` pkshare Mode B password KDF: PBKDF2-SHA256 ≥600k baseline vs
-  Argon2id-WASM on the decrypt page — spike outcome.
+- `DECIDE` Mode B scrypt work factors (no-password vs password variants —
+  the fragment secret is full-entropy, so the passwordless work factor can
+  be low) — spike measures browser scrypt throughput.
 
 ## 7. Canonicalization (pklinks)
 
@@ -163,5 +200,5 @@ strings referenced here are registered in `derivation-registry.md`.
 noble-ChaCha throughput target (~100 MB/s?), WebCrypto X25519 matrix (MV3
 worker / Safari), passkey PRF in the reader PWA and extension pages incl.
 Safari (WebAuthn's `PublicKeyCredential` is Window-only — it does not exist
-in workers, and the write-only background worker never needs it), PBKDF2 vs
-Argon2id-WASM, FSA persistent-handle behavior across restarts.
+in workers, and the write-only background worker never needs it), browser
+scrypt throughput for Mode B, FSA persistent-handle behavior across restarts.
