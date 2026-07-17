@@ -165,7 +165,9 @@ strings referenced here are registered in `derivation-registry.md`.
   served in the live feed — and the reader, on next unlock, unseals each
   quarantined seed, re-encrypts under the current epoch, appends, and
   clears the quarantine row. Salvage is **one atomic, idempotent Worker
-  operation** keyed by the original `(deviceId, seq)`: conditional insert
+  operation** keyed by `(bucket_id, deviceId, seq)` — idempotency is
+  per-bucket; `(deviceId, seq)` alone can collide across buckets — and
+  verified under the bucket-scoped token: conditional insert
   of the current-epoch event and removal of the source quarantine row in
   a single transition — "append, then delete" as two steps could leave
   duplicates after a crash; a retry must yield the same live event
@@ -175,14 +177,19 @@ strings referenced here are registered in `derivation-registry.md`.
   **durably persists the completed current-epoch envelope before first
   send and retries those exact bytes until acknowledged**; a
   lost-response test vector exercises this path. The salvage transition
-  also writes a **durable salvage record** `(deviceId, seq,
+  also writes a **durable salvage receipt** `(bucket_id, deviceId, seq,
   original_ciphertext_hash → live event id)` — the extension owns the
   original queue and never sees the reader's result, so when it retries
   the *original* old-epoch bytes, the Worker matches the recorded
   original hash and answers `salvaged: true` (an acknowledgment, not the
-  conflict below); the extension then drops its queue entry. Salvage
-  records persist for at least the extension-queue retention window. Idempotency is
-  **content-bound**: an existing live `(deviceId, seq)` counts as success
+  conflict below). **Receipt lifetime**: receipts survive redaction and
+  compaction of the live event they point to (a retry of a
+  since-redacted event still gets the ack — pointing at a tombstone is
+  fine; becoming a permanent hard conflict is not) and are retained as
+  long as the anti-resurrection marker set, expiring only on explicit
+  device retirement — an offline extension must never outlive its
+  receipt. Idempotency is
+  **content-bound**: an existing live `(bucket_id, deviceId, seq)` counts as success
   only if its canonical ciphertext hash matches; a different payload is a
   hard conflict, surfaced, never silently resolved. The quarantine delete is predicated
   on that exact live row existing — D1 batches are transactional, but a
@@ -280,8 +287,11 @@ strings referenced here are registered in `derivation-registry.md`.
   LWW `edit-meta` events carry a hybrid logical clock with `deviceId` as
   the deterministic tie-breaker; captures merge by union.
 - `DECIDE` §3.2b exact byte framing (stanza layout, length-prefix encoding,
-  HLC encoding). **Blocks M0**, not M1 — nonce and AAD construction are
-  part of the crypto core's public API. Deterministic envelope test
+  HLC encoding, and the **domain-length encoding for signature inputs** —
+  fixed byte width + endianness vs canonical varint; one rule for every
+  length-delimited field, exercised by the vectors). **Blocks M0**, not
+  M1 — nonce and AAD construction are part of the crypto core's public
+  API. Deterministic envelope test
   vectors are published with the package and cross-checked by the Node
   reference; because X25519 stanzas use randomized ephemeral keys,
   whole-envelope vectors must fix **every** input: recipient identity,
@@ -314,8 +324,10 @@ strings referenced here are registered in `derivation-registry.md`.
 ## 4. Sync protocol (mode 2)
 
 - `SETTLED` Sync = log replication: monotonic server cursor, pagination,
-  idempotent appends keyed by (`deviceId`, `seq`), tombstone/redact
-  propagation with retention window, then hard delete.
+  idempotent appends keyed by (`bucket_id`, `deviceId`, `seq`),
+  tombstone/redact propagation with retention window, then hard delete
+  (salvage receipts and anti-resurrection markers are exempt — §2.4b,
+  §3.3).
 - `DECIDE` cursor format, page size, retention window length, and conflict
   response when a device replays (`seq` regression).
 
