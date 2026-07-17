@@ -77,7 +77,7 @@ strings referenced here are registered in `derivation-registry.md`.
   back it up outside server-controlled state; genesis self-signing then
   serves consistency, the handle serves trust.
   Signatures cover the **complete canonical operation**, not a
-  hand-picked tuple: `Ed25519.Sign(admin_sk, "pklinks/bucketop-sig/v1" ‖
+  hand-picked tuple: `Ed25519.Sign(admin_sk, "pkgroup/bucketop-sig/v1" ‖
   canonical_unsigned_bucket_op)` — the domain-separated canonical bytes
   are signed **directly** (Ed25519 takes arbitrary-length messages; no
   prehash, no prehash ambiguity). All structural hashes — `genesis_hash`,
@@ -109,7 +109,7 @@ strings referenced here are registered in `derivation-registry.md`.
   concrete provisioning flow was reader→extension paste, not
   admin→new-member):
   - **Artifact**: a versioned canonical encoding of the handle,
-    `pklinks-invite1.<base64url(canonical bytes)>` carrying `bucket_id`,
+    `pkgroup-invite1.<base64url(canonical bytes)>` carrying `bucket_id`,
     `admin_pubkey`, `genesis_hash` (+ endpoint). Integrity-critical, not
     secret.
   - **Transport**: QR scanned device-to-device, file, or copy-paste. The
@@ -117,8 +117,11 @@ strings referenced here are registered in `derivation-registry.md`.
     admin and member choose — in-person scan, or a channel they already
     mutually authenticate.
   - **Confirmation**: both devices display a short fingerprint derived
-    from `admin_pubkey ‖ genesis_hash`; the joining reader requires the
-    user to confirm the match and **hard-refuses on mismatch**.
+    from the **complete canonical invitation bytes** — version,
+    `bucket_id`, `admin_pubkey`, `genesis_hash`, and the normalized
+    endpoint — so confirmation authenticates everything the reader will
+    trust, not a subset; the joining reader requires the user to confirm
+    the match and **hard-refuses on mismatch**.
   - **Backup**: the accepted handle is stored inside the member's
     encrypted replica, so every `.pklinks` export carries it.
   - **New-device recovery**: the handle comes from the member's own
@@ -157,10 +160,15 @@ strings referenced here are registered in `derivation-registry.md`.
   of the current-epoch event and removal of the source quarantine row in
   a single transition — "append, then delete" as two steps could leave
   duplicates after a crash; a retry must yield the same live event
-  without losing the source. Idempotency is **content-bound**: an
-  existing live `(deviceId, seq)` counts as success only if its canonical
-  ciphertext hash matches; a different payload is a hard conflict,
-  surfaced, never silently resolved. The quarantine delete is predicated
+  without losing the source. Because re-encryption uses a fresh seed and
+  randomized stanzas, **recomputing the envelope on retry would produce
+  different bytes and trip the content binding below** — so the reader
+  **durably persists the completed current-epoch envelope before first
+  send and retries those exact bytes until acknowledged**; a
+  lost-response test vector exercises this path. Idempotency is
+  **content-bound**: an existing live `(deviceId, seq)` counts as success
+  only if its canonical ciphertext hash matches; a different payload is a
+  hard conflict, surfaced, never silently resolved. The quarantine delete is predicated
   on that exact live row existing — D1 batches are transactional, but a
   zero-row conditional insert does not itself fail, so the delete
   predicate carries the correctness. Quarantine is **bounded and scoped**:
@@ -174,7 +182,12 @@ strings referenced here are registered in `derivation-registry.md`.
   ack follows the atomic salvage op), and the loss guarantee is
   **deadline-bound** — visible expiry warnings in extension and reader as
   rows approach retention or epoch-range limits; expiry after warnings is
-  visible, never silent. Saves keep working during rotation lag. Caveat
+  visible, never silent. "Source of truth" is qualified precisely: the
+  queue is `storage.local` with the `unlimitedStorage` permission
+  (default quota is ~10 MB without it), with defined backpressure when
+  quota nears — but Chrome **clears `storage.local` on uninstall**, so
+  the retention guarantee ends at extension uninstall, and the docs say
+  so. Saves keep working during rotation lag. Caveat
   stated: quarantined events are sealed to the old recipient set until
   salvaged (see §2.4's precise revocation cutoff).
 - `SETTLED` §2.4c New-member history: membership means **"from now on"** by
@@ -197,8 +210,11 @@ strings referenced here are registered in `derivation-registry.md`.
 - `SETTLED` §2.4d Admin-key lifecycle (v1): **exactly one admin per
   bucket**. Authority transfers with **successor proof of possession**:
   the successor generates its own seed and signs an acceptance challenge
-  (domain `pklinks/admin-accept-sig/v1`, over `bucket_id ‖ outgoing
-  pubkey ‖ successor pubkey ‖ chain-head hash`); the outgoing admin then
+  (domain `pkgroup/admin-accept-sig/v1`, over a **canonical versioned
+  encoding** — length-delimited fields, never raw concatenation,
+  especially while bucket-id length is undecided — of `bucket_id`,
+  outgoing pubkey, successor pubkey, chain-head hash); the outgoing admin
+  then
   signs the transition op containing the successor public key, the
   acceptance proof, and the **successor-created** sealed wrap — without
   the proof, an outgoing admin could generate the successor key itself

@@ -62,11 +62,20 @@ To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
 | `pklinks/meta/v1` | **withdrawn, never shipped** — random public bucket ids obsolete HMAC name labels (SPEC-CORE §2.3b); per rule 3 the string is retired, not reassignable |
 | `pklinks/data/v1` | per-event payload key — HKDF-SHA256(ikm = **random 16-byte event seed**, salt = empty, L = 32); never the bucket root (a root-derived payload key would give the write-only extension decrypt capability; SPEC-CORE §3.2) |
 
-AAD/domain labels reserved (not HKDF): `pklinks/event/v1` — the hybrid
-event envelope (SPEC-CORE §3.2); `pklinks/bucketop-sig/v1` — Ed25519
-signature domain for canonical bucket operations (SPEC-CORE §2.3c);
-`pklinks/admin-accept-sig/v1` — successor acceptance challenge in admin
-transfer (SPEC-CORE §2.4d).
+AAD/domain label reserved (not HKDF): `pklinks/event/v1` — the hybrid
+event envelope (SPEC-CORE §3.2).
+
+### pkgroup (planned — application-independent group protocol)
+
+The group key-management protocol (SPEC-CORE §2) debuts in pkvault teams
+but is application-independent, so its permanent labels live in their own
+namespace rather than any one product's:
+
+| Label | Used as |
+|---|---|
+| `pkgroup/bucketop-sig/v1` | Ed25519 signature domain for canonical bucket operations (SPEC-CORE §2.3c) |
+| `pkgroup/admin-accept-sig/v1` | successor acceptance challenge in admin transfer (SPEC-CORE §2.4d) |
+| `pkgroup-invite1` | invitation artifact prefix (SPEC-CORE §2.3b-i) |
 
 ### pkshare (planned)
 
