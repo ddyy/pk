@@ -1,5 +1,10 @@
 # pk suite core — spec skeleton (draft 0.1, 2026-07-17)
 
+> **Status: research — parked.** pklinks and pkshare are not on the active
+> roadmap; this spec is retained because the §2 group key-management
+> protocol (`pkgroup`) and the envelope/token machinery are
+> application-independent and inform future work. Nothing here is shipped.
+
 The gate-1 document for pklinks and pkshare: no product M1 starts until every
 `DECIDE` below is resolved. Settled items are marked `SETTLED` with their
 rationale; this file is the single place those decisions live. Derivation
@@ -231,8 +236,9 @@ strings referenced here are registered in `derivation-registry.md`.
   interface: `capture`, `edit-meta`, `tombstone`, `redact`, `bucket-op`
   (whose subtypes include genesis, rotation, membership change, admin
   transfer, and `envelope-rewrap` — §2.4c).
-  Backends: browser cache (queue only, evictable), portable `.pklinks` file
-  (= versioned serialized log; import = replay), Cloudflare sync adapter.
+  Backends: browser queue (durable until acknowledgment, bounded by
+  uninstall/profile loss — §2.4b), portable `.pklinks` file (= versioned
+  serialized log; import = replay), Cloudflare sync adapter.
 - `SETTLED` §3.2 Envelope construction: **hybrid seal, pk-native** — two
   constraints force it: age v1 exposes no application-controlled AAD, and a
   shared symmetric event key would let the write-only extension decrypt all

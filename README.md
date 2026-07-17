@@ -3,23 +3,25 @@
 Your keys, your infra, verifiable pages.
 
 A suite of self-deployed products built on one identity: a single age keypair
-wrapped by your passkey, one wire format, and web pages you can verify before
-trusting them with key material. Everything deploys to your own Cloudflare
-account — there is no hosted service to trust.
+wrapped by your passkey, and web pages you can verify before trusting them
+with key material. Everything deploys to your own Cloudflare account — there
+is no hosted service to trust.
 
 ## Products
 
 | Product | Status | What it is |
 |---|---|---|
-| [pkvault](apps/pkvault) | shipped | Passkey-encrypted `.env` files for teams |
-| pknotes | separate repo, import planned | Encrypted notes; optional pklinks integration |
-| pklinks | planned | Write-only encrypted link saver with its own reader (extension → your Worker) |
-| pkshare | planned | Self-deployed E2E file sharing (`npm create pkshare`) |
+| [pkvault](apps/pkvault) | pre-release | Passkey-encrypted `.env` files for teams |
+| pknotes | separate repo, import planned | Encrypted notes |
+| pklinks | parked (research) | Write-only encrypted link saver — design spec only, not on the active roadmap |
+| pkshare | parked (research) | E2E file sharing — design spec only, not on the active roadmap |
 
 ## Principles
 
-- **One identity.** Every product derives its keys from the same
-  passkey-wrapped age identity via HKDF. No per-product accounts.
+- **One identity.** One passkey-wrapped age identity unlocks every product.
+  Collaborative data uses random keys sealed *to* identities — the identity
+  unwraps keys; it is not a master key material source. No per-product
+  accounts.
 - **Verifiable pages.** Any page that touches key material is digest-pinned in
   GitHub Releases with human-gated deploys. If you can't verify it, it doesn't
   ship.
