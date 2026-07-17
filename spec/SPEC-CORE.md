@@ -60,14 +60,29 @@ strings referenced here are registered in `derivation-registry.md`.
   event containing the root it needs). They must be discoverable before any
   root-derived value exists, so buckets are addressed by a **random public
   bucket id**, and bucket names live inside the encrypted payload.
-- `SETTLED` §2.3c Root-distribution integrity: bucket-op events carry a
-  monotonic `root_version`, the hash of the previous bucket-op, and an
-  authenticated commitment to the recipient set — so a server that omits
-  or replays an older root-distribution event is detected by any member
-  who has seen a newer one. The Worker **rejects uploads carrying a stale
-  `key_version`**, forcing a not-yet-rotated extension to fetch the
-  rotation before continuing; otherwise a removed reader could keep
-  decrypting fresh captures sealed to the old recipient set.
+- `SETTLED` §2.3c Root-distribution integrity **and authorship**: age's
+  header MAC proves knowledge of the wrapped key, not who authored the
+  envelope — any recipient can reauthor a multi-recipient envelope, and
+  anyone knowing the public recipients can mint one (age deliberately
+  provides confidentiality + ciphertext integrity, not sender
+  authentication). Bucket authority is therefore anchored at creation: a
+  per-bucket **admin signing key** (Ed25519), generated at bucket genesis,
+  public half pinned by every member from the genesis bucket-op, secret
+  half sealed to the admin identity. Every bucket-op carries a signature
+  over `bucket_id ‖ root_version ‖ previous-op hash ‖ recipient-set
+  commitment ‖ sealed-root hash`; members reject unsigned or wrongly
+  signed operations. Without the signature the hash chain would provide
+  only rollback detection after a locally pinned head — it cannot reject
+  forged rotations.
+- `SETTLED` §2.3d Epoch semantics: `key_version` tracks crypto rotation
+  only, so it misses recipient-set changes that don't rotate `k_index`
+  (adding a member). A monotonic **`bucket_epoch` advances on every root
+  or recipient-set change**, is included in event AAD, and is compared
+  **in the same conditional D1 write that appends** — one statement, never
+  read-then-insert (with D1 read replication, unconstrained reads can be
+  arbitrarily stale; the append path uses first-primary sessions). A
+  stale-epoch extension must learn the current bucket-op chain before its
+  appends land.
 - `DECIDE` §2.3b root-distribution envelope framing, bucket-id size/format,
   and new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
   then replay). `pklinks/meta/v1` is withdrawn (never shipped).
@@ -82,6 +97,22 @@ strings referenced here are registered in `derivation-registry.md`.
     old rows redacted after migration. Offered as a deliberate operation
     with its cost stated, never implied by "rotate". Same two-guarantee
     framing applies to pkshare recipients (§8).
+- `SETTLED` §2.4b Queued events across rotation — **reader-mediated
+  salvage**: the extension cannot re-encrypt a queued old-epoch event (the
+  seed is discarded) and cannot fetch bucket-ops itself (that requires a
+  reader identity; provisioning supplies only recipients + `k_index`). So
+  the Worker accepts old-epoch events into a **quarantine** table — never
+  served in the live feed — and the reader, on next unlock, unseals each
+  quarantined seed, re-encrypts under the current epoch, appends, and
+  deletes the quarantine row. Saves keep working during rotation lag;
+  nothing is silently lost. Caveat stated: quarantined events are sealed
+  to the old recipient set until salvaged.
+- `SETTLED` §2.4c New-member history: membership means **"from now on"** by
+  default — the root grants `k_index` (and thus blind-index computation
+  over history) but not historical per-event seeds. Granting history is an
+  explicit reader-driven operation: rewrap each stored event's stanza set
+  to include the new recipient and recompute its header MAC — payloads are
+  never re-encrypted, so it's one cheap pass.
 
 ## 3. Event log (pklinks; pkshare reuses the envelope where it fits)
 
@@ -107,8 +138,9 @@ strings referenced here are registered in `derivation-registry.md`.
      key per event also removes cross-device nonce-collision concerns;
   5. AAD = canonical **length-delimited** encoding of:
      `pklinks/event/v1` ‖ envelope_version ‖ event_type ‖ key_version ‖
-     bucket_id ‖ url_hmac (optional, present for captures) ‖ deviceId ‖ seq
-     — every field authenticated, including label, type, and key_version;
+     bucket_epoch ‖ bucket_id ‖ url_hmac (optional, present for captures) ‖
+     deviceId ‖ seq — every field authenticated, including label, type,
+     key_version, and epoch;
   6. discard the seed. The extension can encrypt but never recover stored
      event keys; the reader unseals seeds with the identity.
   Ordering: `(deviceId, seq)` gives idempotency and per-device order only;
@@ -116,9 +148,12 @@ strings referenced here are registered in `derivation-registry.md`.
   the deterministic tie-breaker; captures merge by union.
 - `DECIDE` §3.2b exact byte framing (stanza layout, length-prefix encoding,
   HLC encoding). **Blocks M0**, not M1 — nonce and AAD construction are
-  part of the crypto core's public API. Deterministic envelope test vectors
-  (fixed seed, fixed AAD fields → fixed bytes) are published with the
-  package and cross-checked by the Node reference.
+  part of the crypto core's public API. Deterministic envelope test
+  vectors are published with the package and cross-checked by the Node
+  reference; because X25519 stanzas use randomized ephemeral keys,
+  whole-envelope vectors must fix **every** input: recipient identity,
+  sender ephemeral scalar / RNG stream, event seed, plaintext, and all
+  AAD fields.
 - `SETTLED` §3.3 Deletion: `tombstone` hides; `redact` obligates every
   replica to drop payload bytes within the retention window, and the server
   to delete ciphertext. Append-only without redaction can never forget a URL.
@@ -183,10 +218,8 @@ strings referenced here are registered in `derivation-registry.md`.
   fragment secret as exactly 43 base64url characters — fixed length, and
   the alphabet excludes `.`, so boundaries are unambiguous — and
   `<password>` is NFC-normalized; printable, domain-separated, and typable
-  into `age -d` as-is. Work factors: logN 12 passwordless (the fragment is
-  full-entropy; the KDF adds nothing), logN 18 with a password (age
-  reference default); decrypt accepts logN ≤ 22, matching age's ceiling
-  for attacker-controlled scrypt parameters. A raw symmetric fragment key
+  into `age -d` as-is. Work factors are `DECIDE`, not settled — see §6b.
+  A raw symmetric fragment key
   would not be a valid age file; the scrypt route keeps both modes
   CLI-decryptable and retires the PBKDF2/Argon2id question, scrypt being
   age-native and memory-hard).
@@ -198,9 +231,15 @@ strings referenced here are registered in `derivation-registry.md`.
   `apps/pkvault` is the reference and generates shared vectors.
 - `DECIDE` `.pklinks` container framing (magic, version, log encoding) and
   the pkshare R2 object layout (single object vs chunk-set).
-- `DECIDE` Mode B work-factor tuning only (baselines set in the SETTLED
-  item above: 12 / 18 / accept ≤ 22) — spike measures browser scrypt
-  throughput and may adjust the password-mode logN.
+- `DECIDE` §6b Mode B scrypt work factors — held open until the spike
+  measures browser scrypt throughput. Working proposals, not commitments:
+  logN 12 passwordless (fragment is full-entropy; the KDF adds nothing),
+  logN 18 with a password (age reference default). Two ceilings are
+  separate decisions: the **wire-format maximum** writers may emit, and
+  each **runtime's acceptance cap** for untrusted files (the age reference
+  warns its own ≤ 22 default may be unsuitable there — the decrypt page,
+  which handles attacker-supplied files by design, likely wants a lower
+  cap than a CLI).
 
 ## 7. Canonicalization (pklinks)
 
