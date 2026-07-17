@@ -65,33 +65,53 @@ strings referenced here are registered in `derivation-registry.md`.
   envelope — any recipient can reauthor a multi-recipient envelope, and
   anyone knowing the public recipients can mint one (age deliberately
   provides confidentiality + ciphertext integrity, not sender
-  authentication). Bucket authority is therefore anchored at creation: a
-  per-bucket **admin signing key** (Ed25519), generated at bucket genesis,
-  public half pinned by every member from the genesis bucket-op, secret
-  half sealed to the admin identity. Every bucket-op carries a signature
-  over `bucket_id ‖ root_version ‖ previous-op hash ‖ recipient-set
-  commitment ‖ sealed-root hash`; members reject unsigned or wrongly
-  signed operations. Without the signature the hash chain would provide
-  only rollback detection after a locally pinned head — it cannot reject
-  forged rotations.
+  authentication). Bucket authority is a per-bucket **admin signing key**
+  (Ed25519), generated at bucket genesis, secret half sealed to the admin
+  identity. **The trust anchor is NOT the genesis op** — pinning the key
+  from data the untrusted server serves is circular (an attacker mints a
+  replacement genesis, self-signs, seals to the member's public
+  recipient; the signature proves consistency with the supplied key, not
+  that it's the right authority). Members receive an **authenticated
+  bucket handle** `(bucket_id, admin_pubkey, genesis_hash)` through the
+  invitation/provisioning channel — which is already out-of-band — and
+  back it up outside server-controlled state; genesis self-signing then
+  serves consistency, the handle serves trust.
+  Signatures cover the **complete canonical operation**, not a
+  hand-picked tuple: `Ed25519.Sign(admin_sk, "pklinks/bucketop-sig/v1" ‖
+  H(canonical_unsigned_bucket_op))`, where the canonical form includes
+  every semantic field — op type + version, `bucket_id`, `root_version`,
+  `bucket_epoch`, `key_version`, previous-op hash, recipient-set
+  commitment, sealed-root hash, sealed admin-key wraps, and admin-key
+  transitions — so no unsigned semantics can be reauthored around a
+  preserved signature. Negative test vectors: omitted, reordered, and
+  substituted fields must all fail. Without the signature the hash chain
+  provides only rollback detection after a locally pinned head.
+  Encoding: random 32-byte Ed25519 **seed** (the seed, not an expanded
+  implementation-specific secret) sealed to the admin identity; raw
+  32-byte public key; 64-byte signature; explicit version/domain tags.
+  Never derive Ed25519 material from the X25519 identity secret.
 - `SETTLED` §2.3d Epoch semantics: `key_version` tracks crypto rotation
   only, so it misses recipient-set changes that don't rotate `k_index`
   (adding a member). A monotonic **`bucket_epoch` advances on every root
   or recipient-set change**, is included in event AAD, and is compared
   **in the same conditional D1 write that appends** — one statement, never
-  read-then-insert (with D1 read replication, unconstrained reads can be
-  arbitrarily stale; the append path uses first-primary sessions). A
-  stale-epoch extension must learn the current bucket-op chain before its
-  appends land.
+  read-then-insert. (D1 forwards every write to the primary, so the
+  conditional append needs no session hint; reserve `first-primary` for
+  any separate freshness-sensitive *reads*.) A stale-epoch extension must
+  learn the current bucket-op chain before its appends land.
 - `DECIDE` §2.3b root-distribution envelope framing, bucket-id size/format,
   and new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
   then replay). `pklinks/meta/v1` is withdrawn (never shipped).
 - `SETTLED` §2.4 Rotation & revocation — two distinct guarantees, named:
   - **Forward revocation** (default, cheap): rotate the root, reseal to
     remaining members, re-derive keys, re-upload blind indexes under
-    incremented `key_version`. New events are protected. Old ciphertext
-    remains readable to anyone who kept the old root or already copied
-    ciphertext — rotation does NOT re-protect it.
+    incremented `key_version`. The precise cutoff: **events encrypted at
+    the new epoch are protected**. A capture made after rotation by a
+    stale extension is old-epoch ciphertext (it lands in quarantine) and
+    remains decryptable by a removed member who obtains it — the
+    unavoidable price of lossless lag handling, stated rather than
+    hidden. Old ciphertext remains readable to anyone who kept the old
+    root or already copied ciphertext — rotation does NOT re-protect it.
   - **Retroactive rotation** (explicit, expensive): reader-driven
     decrypt-and-re-encrypt of every affected event/object under new keys,
     old rows redacted after migration. Offered as a deliberate operation
@@ -104,15 +124,36 @@ strings referenced here are registered in `derivation-registry.md`.
   the Worker accepts old-epoch events into a **quarantine** table — never
   served in the live feed — and the reader, on next unlock, unseals each
   quarantined seed, re-encrypts under the current epoch, appends, and
-  deletes the quarantine row. Saves keep working during rotation lag;
-  nothing is silently lost. Caveat stated: quarantined events are sealed
-  to the old recipient set until salvaged.
+  clears the quarantine row. Salvage is **one atomic, idempotent Worker
+  operation** keyed by the original `(deviceId, seq)`: conditional insert
+  of the current-epoch event and removal of the source quarantine row in
+  a single transition — "append, then delete" as two steps could leave
+  duplicates after a crash; a retry must yield the same live event
+  without losing the source. Quarantine is **bounded and scoped**:
+  retention window, byte/count quotas, an accepted epoch range (only
+  recently superseded epochs), scoping to the uploading token/device, and
+  explicit failure UI in the extension when quota or range is exceeded —
+  otherwise an old or compromised save token creates unbounded storage
+  and salvage work. Saves keep working during rotation lag; nothing is
+  silently lost. Caveat stated: quarantined events are sealed to the old
+  recipient set until salvaged (see §2.4's precise revocation cutoff).
 - `SETTLED` §2.4c New-member history: membership means **"from now on"** by
   default — the root grants `k_index` (and thus blind-index computation
   over history) but not historical per-event seeds. Granting history is an
-  explicit reader-driven operation: rewrap each stored event's stanza set
-  to include the new recipient and recompute its header MAC — payloads are
-  never re-encrypted, so it's one cheap pass.
+  explicit reader-driven operation represented as **versioned
+  `envelope-rewrap` overlay events, authorized by the admin signature** —
+  the log is append-only, so original events are never mutated; readers
+  apply the newest overlay's stanza set + header MAC when unsealing.
+  Payloads are never re-encrypted: a header-only pass, still O(n) over
+  the bucket's events.
+- `SETTLED` §2.4d Admin-key lifecycle (v1): **exactly one admin per
+  bucket**. Authority transfers via a bucket-op naming the successor
+  public key, signed by the *previous* admin key. After admin identity
+  rotation, the admin key seed is resealed to the new identity in a
+  bucket-op signed by the same admin key. Losing the sole admin identity
+  is **permanent loss of bucket administration** — documented, not
+  recovered: members retain read access and export; continuing requires
+  creating a new bucket and migrating.
 
 ## 3. Event log (pklinks; pkshare reuses the envelope where it fits)
 
