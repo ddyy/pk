@@ -1,0 +1,16 @@
+{
+  "name": "pk",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Suite root for pk: one identity, operator-owned infra, verifiable pages.",
+  "license": "MIT",
+  "author": "Daniel Yang <dev@daniel-yang.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ddyy/pk.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

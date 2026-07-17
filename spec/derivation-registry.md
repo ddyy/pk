@@ -1,0 +1,60 @@
+# Derivation-path registry
+
+Every HKDF `info` string used anywhere in the pk suite is registered here
+**before** it is used in code. Collisions between products are unrecoverable —
+two different keys derived with the same `(IKM, salt, info)` are the same key.
+
+## Rules
+
+1. Register the string in this file in the same PR that introduces it.
+2. Format: `<product>/<purpose>/v<N>`. Lowercase, slash-separated, always
+   version-suffixed. (Planning docs previously sketched colon-separated
+   strings like `pklinks:bucket:work:index`; the slash style below is the
+   standard — it matches what pkvault already ships.)
+3. Never reuse, repurpose, or retire-and-reassign a string. A change in
+   meaning is a new version suffix.
+4. Variable segments (bucket names, team ids) are not interpolated into the
+   `info` string; they go in the HKDF salt or into a keyed sub-derivation, so
+   the registry stays a closed, auditable list.
+5. Strings owned by external specs (age) are listed for awareness and must
+   never be used for pk-namespace derivations.
+
+## Registered strings
+
+### pkvault (shipped)
+
+| `info` string | KDF | IKM | Salt | Output | Source |
+|---|---|---|---|---|---|
+| `pkvault/vek/v1` | HKDF-SHA256 | file key | fileId (12 bytes) | 32-byte vault encryption key | `apps/pkvault/src/format.js` |
+| `pkvault/mac/v1` | HKDF-SHA256 | file key | fileId (12 bytes) | 32-byte MAC key | `apps/pkvault/src/format.js` |
+
+### age spec internal (reserved — never reuse)
+
+Used inside the age implementation (`apps/pkvault/src/age.js`) exactly as the
+age v1 spec defines them. Not pk-owned; never derive pk keys with these.
+
+| `info` string | Defined by |
+|---|---|
+| `age-encryption.org/v1/X25519` | age v1 recipient stanza |
+| `header` | age v1 header HMAC key |
+| `payload` | age v1 payload key |
+
+### pklinks (planned — reserve before M0 code)
+
+To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
+(bucket name keys the sub-derivation, it does not enter `info`):
+
+| `info` string | Purpose |
+|---|---|
+| `pklinks/index/v1` | per-bucket blind-index key `k_index` |
+| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` |
+
+### pkshare (planned)
+
+| `info` string | Purpose |
+|---|---|
+| `pkshare/filekey/v1` | per-file key derivation (team mode) |
+
+### pknotes (planned)
+
+Registered when pknotes is imported and migrates onto `@pksuite/crypto`.
