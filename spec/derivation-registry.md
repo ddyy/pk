@@ -59,8 +59,8 @@ To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
 | `info` string | Purpose |
 |---|---|
 | `pklinks/index/v1` | per-bucket blind-index key `k_index` (from bucket root) |
-| `pklinks/meta/v1` | bucket-label HMAC key `k_meta` — **may be withdrawn before M0**: random public bucket ids likely obsolete HMAC labels (SPEC-CORE §2.3b) |
-| `pklinks/data/v1` | per-event payload key — IKM is the **random event seed**, never the bucket root (a root-derived payload key would give the write-only extension decrypt capability; SPEC-CORE §3.2) |
+| `pklinks/meta/v1` | **withdrawn, never shipped** — random public bucket ids obsolete HMAC name labels (SPEC-CORE §2.3b); per rule 3 the string is retired, not reassignable |
+| `pklinks/data/v1` | per-event payload key — HKDF-SHA256(ikm = **random 16-byte event seed**, salt = empty, L = 32); never the bucket root (a root-derived payload key would give the write-only extension decrypt capability; SPEC-CORE §3.2) |
 
 AAD/domain label reserved (not HKDF): `pklinks/event/v1` — the hybrid
 event envelope (SPEC-CORE §3.2).

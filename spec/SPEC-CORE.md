@@ -15,12 +15,18 @@ strings referenced here are registered in `derivation-registry.md`.
 - A5 local attacker with profile/filesystem read access
 
 ### 1.2 Leakage contract (state per adversary, per product)
-- `SETTLED` A1 sees: row counts, timestamps, sizes, bucket partition ids
-  (`HMAC(k_meta, name)`), URL-equality within a bucket. Never plaintext.
+- `SETTLED` A1 sees: row counts, timestamps, sizes, random public bucket
+  ids (partition activity, never names — names are inside sealed payloads),
+  URL-equality within a bucket. Never plaintext.
 - `SETTLED` A1+A2 combined (or A5 in local-only mode, which yields ciphertext
   events + `k_index`): offline dictionary recovery of *guessable* URLs.
-  Write-only still holds — no decryption capability exists in the extension.
   Mitigation: `key_version` rows + bucket-root rotation (§2.4).
+- `SETTLED` A2 write-only boundary, stated precisely: **pre-compromise
+  history stays confidential** (the extension cannot recover keys for
+  stored events), but a compromised extension observes plaintext during
+  every save it performs and can retain each transient seed before discard —
+  **captures made while compromised are exposed**. "No decryption
+  capability" is a claim about the past, not the present.
 - `SETTLED` A4 vs digest pinning: pinning is deploy-drift detection and
   deterrence, NOT protection — a compromised origin can serve clean bytes to
   the verifier and dirty bytes to victims. Out of scope v1; future path is a
@@ -35,9 +41,11 @@ strings referenced here are registered in `derivation-registry.md`.
   roots; it is never the root of collaborative data (two users cannot HKDF
   their way from different identities to the same key).
 - `SETTLED` Bucket/team root: 32 random bytes, sealed to every member via age
-  (pkvault seal/reseal/rotate machinery). Write keys derive from the root:
-  `pklinks/index/v1` → `k_index`, `pklinks/meta/v1` → `k_meta` (final strings
-  registered before M0 code). **Payload keys never derive from roots**:
+  (pkvault seal/reseal/rotate machinery). One write key derives from the
+  root: `pklinks/index/v1` → `k_index` (final string registered before M0
+  code; `k_meta` is withdrawn — random bucket ids obsolete HMAC name
+  labels, and no cross-install name-equality feature justifies keeping
+  them). **Payload keys never derive from roots**:
   event-payload keys derive from random per-event seeds (`pklinks/data/v1`,
   §3.2) and pkshare file keys are random per file, sealed to recipients via
   age — a root-derived symmetric payload key would give the write-only
@@ -52,11 +60,17 @@ strings referenced here are registered in `derivation-registry.md`.
   event containing the root it needs). They must be discoverable before any
   root-derived value exists, so buckets are addressed by a **random public
   bucket id**, and bucket names live inside the encrypted payload.
+- `SETTLED` §2.3c Root-distribution integrity: bucket-op events carry a
+  monotonic `root_version`, the hash of the previous bucket-op, and an
+  authenticated commitment to the recipient set — so a server that omits
+  or replays an older root-distribution event is detected by any member
+  who has seen a newer one. The Worker **rejects uploads carrying a stale
+  `key_version`**, forcing a not-yet-rotated extension to fetch the
+  rotation before continuing; otherwise a removed reader could keep
+  decrypting fresh captures sealed to the old recipient set.
 - `DECIDE` §2.3b root-distribution envelope framing, bucket-id size/format,
-  new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
-  then replay), and whether `HMAC(k_meta, name)` labels retain any purpose
-  now that bucket ids are random (if not, `pklinks/meta/v1` is withdrawn
-  before M0 rather than registered-and-unused).
+  and new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
+  then replay). `pklinks/meta/v1` is withdrawn (never shipped).
 - `SETTLED` §2.4 Rotation & revocation — two distinct guarantees, named:
   - **Forward revocation** (default, cheap): rotate the root, reseal to
     remaining members, re-derive keys, re-upload blind indexes under
@@ -79,9 +93,15 @@ strings referenced here are registered in `derivation-registry.md`.
   constraints force it: age v1 exposes no application-controlled AAD, and a
   shared symmetric event key would let the write-only extension decrypt all
   history. Per event:
-  1. generate a random 32-byte event seed (CSPRNG);
-  2. seal the seed to the bucket's age recipients (X25519 stanzas);
-  3. derive the payload key: HKDF-SHA256(seed, info=`pklinks/data/v1`);
+  1. generate a random **16-byte** event seed (CSPRNG) — age's X25519
+     stanza wraps exactly a 16-byte file key (32-byte sealed body); a
+     32-byte seed would make the stanza non-standard, and 128 bits is the
+     same strength age assigns its own file keys;
+  2. seal the seed to the bucket's age recipients, reusing age's stanza
+     grammar **and header-MAC construction verbatim** — the header MAC
+     authenticates the stanza set exactly as in an age file;
+  3. derive the payload key: HKDF-SHA256(ikm=seed, salt=empty,
+     info=`pklinks/data/v1`, L=32);
   4. encrypt with ChaCha20-Poly1305, **nonce = constant zero** — safe
      because the key is single-use (age's own file-key argument); a fresh
      key per event also removes cross-device nonce-collision concerns;
@@ -96,7 +116,9 @@ strings referenced here are registered in `derivation-registry.md`.
   the deterministic tie-breaker; captures merge by union.
 - `DECIDE` §3.2b exact byte framing (stanza layout, length-prefix encoding,
   HLC encoding). **Blocks M0**, not M1 — nonce and AAD construction are
-  part of the crypto core's public API and test vectors.
+  part of the crypto core's public API. Deterministic envelope test vectors
+  (fixed seed, fixed AAD fields → fixed bytes) are published with the
+  package and cross-checked by the Node reference.
 - `SETTLED` §3.3 Deletion: `tombstone` hides; `redact` obligates every
   replica to drop payload bytes within the retention window, and the server
   to delete ciphertext. Append-only without redaction can never forget a URL.
@@ -140,7 +162,10 @@ strings referenced here are registered in `derivation-registry.md`.
   bootstrap token** (hash-only in D1, secret displayed exactly once) whose
   sole capability is creating the first **renewable admin token**. The admin
   token registers scoped tokens and can rotate itself; losing it means
-  re-running the bootstrap path, not recovering a permanent root secret.
+  re-running the bootstrap path — an **out-of-band operator action that
+  requires control of the Cloudflare deployment** (wrangler/D1 access),
+  never an anonymously reachable endpoint — not recovering a permanent
+  root secret.
   No other path mints tokens. Reusable bearer tokens get expiry,
   revocation, rate limiting, and idempotent request handling — not
   replay-proofing, which bearer schemes cannot provide.
@@ -152,11 +177,19 @@ strings referenced here are registered in `derivation-registry.md`.
 
 - `SETTLED` age v1 wire format kept **for sealing and file payloads**:
   bucket-root sealing to members, event-seed stanzas (§3.2), pkshare file
-  payloads (Mode A X25519 stanzas + STREAM; Mode B scrypt stanza whose
-  passphrase is the 256-bit fragment secret, optionally ‖ user password at
-  a raised work factor — a raw symmetric fragment key would not be a valid
-  age file; the scrypt route keeps both modes CLI-decryptable and retires
-  the PBKDF2/Argon2id question, scrypt being age-native and memory-hard).
+  payloads (Mode A X25519 stanzas + STREAM; Mode B scrypt stanza with a
+  **canonical passphrase encoding**: `pkshare-b1.<fragment>` or
+  `pkshare-b1.<fragment>.<password>`, where `<fragment>` is the 256-bit
+  fragment secret as exactly 43 base64url characters — fixed length, and
+  the alphabet excludes `.`, so boundaries are unambiguous — and
+  `<password>` is NFC-normalized; printable, domain-separated, and typable
+  into `age -d` as-is. Work factors: logN 12 passwordless (the fragment is
+  full-entropy; the KDF adds nothing), logN 18 with a password (age
+  reference default); decrypt accepts logN ≤ 22, matching age's ceiling
+  for attacker-controlled scrypt parameters. A raw symmetric fragment key
+  would not be a valid age file; the scrypt route keeps both modes
+  CLI-decryptable and retires the PBKDF2/Argon2id question, scrypt being
+  age-native and memory-hard).
   Identity `.wrap` blobs are **not** age files — they are pkvault's own
   AES-GCM format under the PRF-derived KEK (SPEC-IDENTITY). pklinks event
   envelopes are the hybrid construction of §3.2. ChaCha20-Poly1305 via
@@ -165,9 +198,9 @@ strings referenced here are registered in `derivation-registry.md`.
   `apps/pkvault` is the reference and generates shared vectors.
 - `DECIDE` `.pklinks` container framing (magic, version, log encoding) and
   the pkshare R2 object layout (single object vs chunk-set).
-- `DECIDE` Mode B scrypt work factors (no-password vs password variants —
-  the fragment secret is full-entropy, so the passwordless work factor can
-  be low) — spike measures browser scrypt throughput.
+- `DECIDE` Mode B work-factor tuning only (baselines set in the SETTLED
+  item above: 12 / 18 / accept ≤ 22) — spike measures browser scrypt
+  throughput and may adjust the password-mode logN.
 
 ## 7. Canonicalization (pklinks)
 
