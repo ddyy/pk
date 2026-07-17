@@ -8,7 +8,7 @@
 The gate-1 document for pklinks and pkshare: no product M1 starts until every
 `DECIDE` below is resolved. Settled items are marked `SETTLED` with their
 rationale; this file is the single place those decisions live. Derivation
-strings referenced here are registered in `derivation-registry.md`.
+strings referenced here are registered in `../derivation-registry.md`.
 
 ## 1. Threat model & metadata-leakage contract
 

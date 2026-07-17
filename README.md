@@ -2,19 +2,29 @@
 
 Your keys, your infra, verifiable pages.
 
-A suite of self-deployed products built on one identity: a single age keypair
-wrapped by your passkey, and web pages you can verify before trusting them
-with key material. Everything deploys to your own Cloudflare account — there
-is no hosted service to trust.
+Self-deployed tools built on one identity: a single age keypair wrapped by
+your passkey, and web pages you can verify before trusting them with key
+material. Everything deploys to your own Cloudflare account — there is no
+hosted service to trust.
 
 ## Products
 
 | Product | Status | What it is |
 |---|---|---|
 | [pkvault](apps/pkvault) | pre-release | Passkey-encrypted `.env` files for teams |
-| pknotes | separate repo, import planned | Encrypted notes |
-| pklinks | parked (research) | Write-only encrypted link saver — design spec only, not on the active roadmap |
-| pkshare | parked (research) | E2E file sharing — design spec only, not on the active roadmap |
+
+A product appears here only when it has a maintained implementation or a
+committed near-term release.
+
+## Related projects
+
+- **[pknotes](https://github.com/ddyy/pknotes)** — end-to-end encrypted
+  markdown notes on the same passkey identity; maintained separately.
+
+## Research
+
+Exploratory specifications that are not commitments or active roadmap items
+live in [`spec/research`](spec/research).
 
 ## Principles
 
@@ -27,7 +37,7 @@ is no hosted service to trust.
   ship.
 - **Operator-owned infra.** Deployments run in your Cloudflare account
   (Workers + D1 + R2). We publish software, not services.
-- **One derivation registry.** Every HKDF `info` string in the suite is
+- **One derivation registry.** Every HKDF `info` string used anywhere here is
   documented in [spec/derivation-registry.md](spec/derivation-registry.md)
   before it is used. No exceptions.
 
@@ -35,11 +45,10 @@ is no hosted service to trust.
 
 - `apps/` — deployable products (imported with full history; pkvault's
   pre-monorepo commits are preserved from `ddyy/pkvault`)
-- `packages/` — shared libraries (`@pksuite/crypto` lands here)
-- `spec/` — cross-product specifications
+- `spec/` — specifications; `spec/research/` is exploratory, non-roadmap
 
 ## Releases
 
-Per-product tags: `pkvault-v0.2.0`, `pklinks-v0.1.0`, … Release pages carry
-the digests for that product's verifiable pages. Releases prior to the
-monorepo move remain valid at the archived original repos.
+Per-product tags: `pkvault-v0.1.1`, … Release pages carry the digests for
+that product's verifiable pages. Releases prior to the monorepo move remain
+valid at the archived original repos.
