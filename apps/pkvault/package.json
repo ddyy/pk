@@ -22,7 +22,8 @@
   "author": "Daniel Yang <dev@daniel-yang.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ddyy/pkvault.git"
+    "url": "git+https://github.com/ddyy/pk.git",
+    "directory": "apps/pkvault"
   },
   "homepage": "https://pkvault.dev",
   "keywords": [
