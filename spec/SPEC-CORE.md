@@ -78,7 +78,12 @@ strings referenced here are registered in `derivation-registry.md`.
   serves consistency, the handle serves trust.
   Signatures cover the **complete canonical operation**, not a
   hand-picked tuple: `Ed25519.Sign(admin_sk, "pklinks/bucketop-sig/v1" ‖
-  H(canonical_unsigned_bucket_op))`, where the canonical form includes
+  canonical_unsigned_bucket_op)` — the domain-separated canonical bytes
+  are signed **directly** (Ed25519 takes arbitrary-length messages; no
+  prehash, no prehash ambiguity). All structural hashes — `genesis_hash`,
+  previous-op hash, sealed-root hash, ciphertext hashes — are
+  **SHA-256 (32 bytes) over the exact canonical serialized bytes** of the
+  referenced structure. The canonical form includes
   every semantic field — op type + version, `bucket_id`, `root_version`,
   `bucket_epoch`, `key_version`, previous-op hash, recipient-set
   commitment, sealed-root hash, sealed admin-key wraps, and admin-key
@@ -99,9 +104,32 @@ strings referenced here are registered in `derivation-registry.md`.
   conditional append needs no session hint; reserve `first-primary` for
   any separate freshness-sensitive *reads*.) A stale-epoch extension must
   learn the current bucket-op chain before its appends land.
-- `DECIDE` §2.3b root-distribution envelope framing, bucket-id size/format,
-  and new-device bootstrap ordering (fetch bucket-ops by bucket id, unseal,
-  then replay). `pklinks/meta/v1` is withdrawn (never shipped).
+- `SETTLED` §2.3b-i Invitation ceremony — the trust anchor made
+  operational (out-of-band alone does not imply authenticated; the only
+  concrete provisioning flow was reader→extension paste, not
+  admin→new-member):
+  - **Artifact**: a versioned canonical encoding of the handle,
+    `pklinks-invite1.<base64url(canonical bytes)>` carrying `bucket_id`,
+    `admin_pubkey`, `genesis_hash` (+ endpoint). Integrity-critical, not
+    secret.
+  - **Transport**: QR scanned device-to-device, file, or copy-paste. The
+    stated authenticity assumption: security reduces to the channel the
+    admin and member choose — in-person scan, or a channel they already
+    mutually authenticate.
+  - **Confirmation**: both devices display a short fingerprint derived
+    from `admin_pubkey ‖ genesis_hash`; the joining reader requires the
+    user to confirm the match and **hard-refuses on mismatch**.
+  - **Backup**: the accepted handle is stored inside the member's
+    encrypted replica, so every `.pklinks` export carries it.
+  - **New-device recovery**: the handle comes from the member's own
+    replica/archive after unlock — never accepted raw from the server; a
+    server-supplied handle is only usable when it matches the backed-up,
+    confirmed one.
+- `DECIDE` §2.3b root-distribution envelope framing, bucket-id
+  size/format, fingerprint encoding (words vs base32, length), invite
+  payload details, and new-device bootstrap ordering (fetch bucket-ops by
+  bucket id, unseal, then replay). `pklinks/meta/v1` is withdrawn (never
+  shipped).
 - `SETTLED` §2.4 Rotation & revocation — two distinct guarantees, named:
   - **Forward revocation** (default, cheap): rotate the root, reseal to
     remaining members, re-derive keys, re-upload blind indexes under
@@ -129,26 +157,52 @@ strings referenced here are registered in `derivation-registry.md`.
   of the current-epoch event and removal of the source quarantine row in
   a single transition — "append, then delete" as two steps could leave
   duplicates after a crash; a retry must yield the same live event
-  without losing the source. Quarantine is **bounded and scoped**:
+  without losing the source. Idempotency is **content-bound**: an
+  existing live `(deviceId, seq)` counts as success only if its canonical
+  ciphertext hash matches; a different payload is a hard conflict,
+  surfaced, never silently resolved. The quarantine delete is predicated
+  on that exact live row existing — D1 batches are transactional, but a
+  zero-row conditional insert does not itself fail, so the delete
+  predicate carries the correctness. Quarantine is **bounded and scoped**:
   retention window, byte/count quotas, an accepted epoch range (only
   recently superseded epochs), scoping to the uploading token/device, and
   explicit failure UI in the extension when quota or range is exceeded —
   otherwise an old or compromised save token creates unbounded storage
-  and salvage work. Saves keep working during rotation lag; nothing is
-  silently lost. Caveat stated: quarantined events are sealed to the old
-  recipient set until salvaged (see §2.4's precise revocation cutoff).
+  and salvage work. Bounded quarantine and "nothing is silently lost"
+  are reconciled by making the extension the source of truth: **the
+  extension retains its ciphertext until salvage acknowledgment** (the
+  ack follows the atomic salvage op), and the loss guarantee is
+  **deadline-bound** — visible expiry warnings in extension and reader as
+  rows approach retention or epoch-range limits; expiry after warnings is
+  visible, never silent. Saves keep working during rotation lag. Caveat
+  stated: quarantined events are sealed to the old recipient set until
+  salvaged (see §2.4's precise revocation cutoff).
 - `SETTLED` §2.4c New-member history: membership means **"from now on"** by
   default — the root grants `k_index` (and thus blind-index computation
   over history) but not historical per-event seeds. Granting history is an
   explicit reader-driven operation represented as **versioned
-  `envelope-rewrap` overlay events, authorized by the admin signature** —
-  the log is append-only, so original events are never mutated; readers
-  apply the newest overlay's stanza set + header MAC when unsealing.
-  Payloads are never re-encrypted: a header-only pass, still O(n) over
-  the bucket's events.
+  `envelope-rewrap` operations — a `bucket-op` subtype**, not a sixth
+  payload event type: they are admin-signed via the same canonical-op
+  signing (op type distinguishes them), ordered by the op chain, and each
+  binds its target by event id **and target ciphertext hash** with a
+  monotonic per-target overlay version. Deterministic "newest" rule:
+  highest overlay version, ties broken by op-chain order. Interactions:
+  redacting a target drops its overlays; compaction may materialize the
+  newest overlay locally but archives preserve the op chain; exports
+  include overlays. The log stays append-only — originals are never
+  mutated; readers apply the newest overlay's stanza set + header MAC
+  when unsealing. Payloads are never re-encrypted: a header-only pass,
+  still O(n) over the bucket's events. `DECIDE`: batching granularity
+  (one op per event vs one op covering many targets).
 - `SETTLED` §2.4d Admin-key lifecycle (v1): **exactly one admin per
-  bucket**. Authority transfers via a bucket-op naming the successor
-  public key, signed by the *previous* admin key. After admin identity
+  bucket**. Authority transfers with **successor proof of possession**:
+  the successor generates its own seed and signs an acceptance challenge
+  (domain `pklinks/admin-accept-sig/v1`, over `bucket_id ‖ outgoing
+  pubkey ‖ successor pubkey ‖ chain-head hash`); the outgoing admin then
+  signs the transition op containing the successor public key, the
+  acceptance proof, and the **successor-created** sealed wrap — without
+  the proof, an outgoing admin could generate the successor key itself
+  and retain authority after "transfer". After admin identity
   rotation, the admin key seed is resealed to the new identity in a
   bucket-op signed by the same admin key. Losing the sole admin identity
   is **permanent loss of bucket administration** — documented, not
@@ -158,7 +212,9 @@ strings referenced here are registered in `derivation-registry.md`.
 ## 3. Event log (pklinks; pkshare reuses the envelope where it fits)
 
 - `SETTLED` Everything is an encrypted event behind one storage-adapter
-  interface: `capture`, `edit-meta`, `tombstone`, `redact`, `bucket-op`.
+  interface: `capture`, `edit-meta`, `tombstone`, `redact`, `bucket-op`
+  (whose subtypes include genesis, rotation, membership change, admin
+  transfer, and `envelope-rewrap` — §2.4c).
   Backends: browser cache (queue only, evictable), portable `.pklinks` file
   (= versioned serialized log; import = replay), Cloudflare sync adapter.
 - `SETTLED` §3.2 Envelope construction: **hybrid seal, pk-native** — two

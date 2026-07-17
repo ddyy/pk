@@ -64,7 +64,9 @@ To be finalized when `@pksuite/crypto` lands. Expected shape, per rule 4
 
 AAD/domain labels reserved (not HKDF): `pklinks/event/v1` — the hybrid
 event envelope (SPEC-CORE §3.2); `pklinks/bucketop-sig/v1` — Ed25519
-signature domain for canonical bucket operations (SPEC-CORE §2.3c).
+signature domain for canonical bucket operations (SPEC-CORE §2.3c);
+`pklinks/admin-accept-sig/v1` — successor acceptance challenge in admin
+transfer (SPEC-CORE §2.4d).
 
 ### pkshare (planned)
 
