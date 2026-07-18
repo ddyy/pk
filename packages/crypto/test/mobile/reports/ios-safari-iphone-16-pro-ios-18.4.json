@@ -1,0 +1,53 @@
+{
+  "schema": "pksuite-crypto-mobile-gate/v1",
+  "recordedAt": "2026-07-18",
+  "status": "pass",
+  "device": {
+    "manufacturer": "Apple",
+    "model": "iPhone 16 Pro",
+    "os": "iOS",
+    "osVersion": "18.4",
+    "browser": "Safari",
+    "browserVersion": "18.4",
+    "browserVersionSource": "user agent"
+  },
+  "fixture": {
+    "sizeBytes": 63114560,
+    "mediaType": "image/png",
+    "chunkSizeBytes": 1048576
+  },
+  "runs": [
+    {
+      "mode": "foreground",
+      "startedAt": "2026-07-18T04:33:44.289Z",
+      "completedAt": "2026-07-18T04:33:45.737Z",
+      "encryptMilliseconds": 832,
+      "decryptMilliseconds": 584,
+      "decryptedBytes": 63114560,
+      "maxObservedHeapBytes": null,
+      "success": true
+    },
+    {
+      "mode": "background-resume",
+      "startedAt": "2026-07-18T04:38:37.623Z",
+      "backgroundedAt": "2026-07-18T04:38:43.543Z",
+      "resumedAt": "2026-07-18T04:38:57.348Z",
+      "completedAt": "2026-07-18T04:38:58.757Z",
+      "backgroundMilliseconds": 13805,
+      "backgroundObserved": true,
+      "encryptMilliseconds": 20518,
+      "decryptMilliseconds": 582,
+      "decryptedBytes": 63114560,
+      "maxObservedHeapBytes": null,
+      "success": true
+    }
+  ],
+  "assessment": {
+    "byteCountMatched": true,
+    "foregroundCompleted": true,
+    "backgroundedRunCompleted": true,
+    "backgroundTransitionObservedByPage": true,
+    "heapMeasurementAvailable": false,
+    "notes": "Safari does not expose performance.memory. The harness retained only one 1 MiB plaintext chunk at a time and completed after an observed hidden-visible cycle."
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "note": "Executable mutation cases for file-v1.json. packages/crypto/test/file.test.js MUST execute every listed case.",
+  "base_vector": "file-v1.json",
+  "wrong_identity": "AGE-SECRET-KEY-1CRQU9S7YCHRV0JXFET9UENWWELGDR5KN6N2AD47CM8DDHHXAMM0S2L2P3P",
+  "cases": [
+    {
+      "id": "wrong-recipient",
+      "operation": "open_wrong_identity",
+      "expected_code": "E_WRONG_RECIPIENT"
+    },
+    {
+      "id": "metadata-tamper",
+      "operation": "xor_header_byte",
+      "offset_from_end": 1,
+      "xor": 1,
+      "expected_code": "E_ENVELOPE_AUTH"
+    },
+    {
+      "id": "chunk-tamper",
+      "operation": "xor_chunk_byte",
+      "chunk": 0,
+      "offset_from_end": 1,
+      "xor": 1,
+      "expected_code": "E_CHUNK_AUTH"
+    },
+    {
+      "id": "chunk-truncation",
+      "operation": "truncate_chunk",
+      "chunk": 0,
+      "bytes": 1,
+      "expected_code": "E_CHUNK_SIZE"
+    },
+    {
+      "id": "chunk-extension",
+      "operation": "extend_chunk",
+      "chunk": 0,
+      "hex": "00",
+      "expected_code": "E_CHUNK_SIZE"
+    },
+    {
+      "id": "chunk-reordering",
+      "operation": "present_chunk_at_index",
+      "chunk": 0,
+      "index": 1,
+      "expected_code": "E_CHUNK_SIZE"
+    },
+    {
+      "id": "file-truncation",
+      "operation": "omit_chunk_then_finalize",
+      "omit": 1,
+      "expected_code": "E_ENVELOPE_INCOMPLETE"
+    },
+    {
+      "id": "cross-file-substitution",
+      "operation": "substitute_same_geometry_file",
+      "chunk": 0,
+      "expected_code": "E_CHUNK_AUTH"
+    },
+    {
+      "id": "retry-nonce-reuse",
+      "operation": "assert_retry_nonce_distinct",
+      "chunk": 0
+    }
+  ]
+}

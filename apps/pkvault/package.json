@@ -39,5 +39,8 @@
   ],
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "@pksuite/crypto": "0.1.0"
   }
 }

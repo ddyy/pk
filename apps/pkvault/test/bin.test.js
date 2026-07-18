@@ -1,6 +1,6 @@
 "use strict";
 // CLI arg-parsing safety (bin.js): fail-closed on unknown/misspelled/conflicting
-// flags and invalid --ttl. Exercises the real binary via spawnSync. zero deps.
+// flags and invalid --ttl. Exercises the real binary via spawnSync.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");

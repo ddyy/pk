@@ -1,10 +1,12 @@
 "use strict";
-// Minimal age v1 (X25519 recipients only) on node:crypto. Zero deps.
+// Minimal age v1 (X25519 recipients only) on node:crypto. Identity string
+// encoding and public-key derivation are shared with @pksuite/crypto; the
+// legacy vault envelope remains implemented with node:crypto.
 // Writer: never greases, X25519 stanzas only (SPEC §5 writer obligations).
 // Reader: strict — any non-X25519 stanza rejects (SPEC §5 reader validation).
 
 const crypto = require("node:crypto");
-const bech32 = require("./bech32");
+const shared = require("@pksuite/crypto");
 
 const VERSION_LINE = "age-encryption.org/v1";
 // Fixed DER prefixes for raw X25519 key import (RFC 8410 structures).
@@ -26,8 +28,7 @@ function pubKey(raw32) {
   return crypto.createPublicKey({ key: Buffer.concat([SPKI_PREFIX, raw32]), format: "der", type: "spki" });
 }
 function publicFromScalar(scalar32) {
-  const pub = crypto.createPublicKey(privKey(scalar32));
-  return pub.export({ format: "der", type: "spki" }).subarray(-32);
+  return Buffer.from(shared.publicKeyFromSecretKey(scalar32));
 }
 function x25519(scalar32, theirPub32) {
   return crypto.diffieHellman({ privateKey: privKey(scalar32), publicKey: pubKey(theirPub32) });
@@ -52,21 +53,18 @@ function chachaOpen(key, nonce, ctAndTag) {
 
 // --- identity / recipient strings -------------------------------------------
 function keygen(scalar32 = crypto.randomBytes(32)) {
-  return { scalar: scalar32, recipient: encodeRecipient(publicFromScalar(scalar32)), identity: encodeIdentity(scalar32) };
+  const pair = shared.createRecipientIdentityFromSecret(scalar32);
+  return { scalar: scalar32, recipient: pair.recipient, identity: pair.identity };
 }
-const encodeRecipient = (pub32) => bech32.encode("age", pub32);
-const encodeIdentity = (scalar32) => bech32.encode("age-secret-key-", scalar32).toUpperCase();
+const encodeRecipient = (pub32) => shared.formatRecipient(pub32);
+const encodeIdentity = (scalar32) => shared.formatIdentity(scalar32);
 function decodeRecipient(str) {
-  if (str !== str.toLowerCase()) return null; // canonical lowercase required (SPEC §2.2)
-  const d = bech32.decode(str);
-  if (!d || d.hrp !== "age" || d.data.length !== 32) return null;
-  if (bech32.encode("age", d.data) !== str) return null; // canonical re-encoding
-  return d.data;
+  try { return Buffer.from(shared.parseRecipient(str)); }
+  catch { return null; }
 }
 function decodeIdentity(str) {
-  const d = bech32.decode(str);
-  if (!d || d.hrp !== "age-secret-key-" || d.data.length !== 32) return null;
-  return d.data;
+  try { return Buffer.from(shared.parseIdentity(str)); }
+  catch { return null; }
 }
 
 // --- encrypt ------------------------------------------------------------------

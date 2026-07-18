@@ -12,5 +12,14 @@
   "engines": {
     "node": ">=18"
   },
+  "scripts": {
+    "build": "pnpm --filter @pksuite/crypto build",
+    "test": "pnpm --filter @pksuite/crypto test && pnpm --filter pkvault test"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
   "packageManager": "pnpm@10.33.0"
 }

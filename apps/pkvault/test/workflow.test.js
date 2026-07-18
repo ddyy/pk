@@ -1,6 +1,6 @@
 "use strict";
 // Workflow suite: F7 crash/adversary matrix (SPEC §8.2), F9 locking (§8.3),
-// manifest + config parsing (SPEC-MANIFEST). node:test, zero deps.
+// Manifest + config parsing (SPEC-MANIFEST). Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

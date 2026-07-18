@@ -1,6 +1,6 @@
 "use strict";
 // Agent suite: lazy one-ceremony unlock, caching, TTL, lock, socket hygiene,
-// and the full sync-CLI-through-agent path. node:test, zero deps.
+// and the full sync-CLI-through-agent path. Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");

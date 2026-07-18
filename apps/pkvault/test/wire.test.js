@@ -1,7 +1,7 @@
 "use strict";
 // Wire-fixture suite (SPEC 0.10 §§11.2–11.3). Runs every fixtures/manifest.json
 // entry through the pipeline and asserts the exact expected error code or
-// success properties. node:test, zero deps.
+// success properties. Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

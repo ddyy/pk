@@ -1,6 +1,6 @@
 "use strict";
 // Editor suite: F1 classification, F2 sentinels, F8 set-stdin, F10 sentinel
-// rename, F11 public-refusal (SPEC §§9, 11.4). node:test, zero deps.
+// rename and F11 public-refusal (SPEC §§9, 11.4). Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");

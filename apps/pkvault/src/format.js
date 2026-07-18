@@ -1,5 +1,5 @@
 "use strict";
-// pkvault v1 wire format (SPEC.md draft 0.10). Zero deps beyond node:crypto.
+// pkvault v1 wire format (SPEC.md draft 0.10). This module uses node:crypto.
 // Verification order (SPEC §6.2): structural parse → unseal FK → verify MAC → decrypt.
 
 const crypto = require("node:crypto");

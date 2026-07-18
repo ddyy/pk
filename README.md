@@ -13,6 +13,9 @@ hosted service to trust.
 |---|---|---|
 | [pkvault](apps/pkvault) | pre-release | Passkey-encrypted `.env` files for teams |
 
+The independently specified [`@pksuite/crypto`](packages/crypto) package
+provides the product-neutral streaming file envelope shared by future tools.
+
 A product appears here only when it has a maintained implementation or a
 committed near-term release.
 
@@ -45,6 +48,7 @@ live in [`spec/research`](spec/research).
 
 - `apps/` — deployable products (imported with full history; pkvault's
   pre-monorepo commits are preserved from `ddyy/pkvault`)
+- `packages/` — reusable, product-neutral libraries
 - `spec/` — specifications; `spec/research/` is exploratory, non-roadmap
 
 ## Releases

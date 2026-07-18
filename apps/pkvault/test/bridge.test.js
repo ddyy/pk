@@ -1,7 +1,7 @@
 "use strict";
 // Bridge suite: the ceremony transport protocol with a Node-simulated page
 // (same ECDH/HKDF/AES-GCM the browser does in WebCrypto), plus setup/recover/
-// ceremonyUnlock end-to-end with a simulated authenticator. node:test, zero deps.
+// ceremonyUnlock end-to-end with a simulated authenticator. Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
