@@ -62,7 +62,15 @@ export function encryptChunk(options: {
 }): Uint8Array;
 
 export function openFileEnvelope(options: {
-  identity: string | Uint8Array;
+  /** age identity string or 32-byte X25519 scalar. Provide exactly one of identity or unwrapFileKey. */
+  identity?: string | Uint8Array;
+  /**
+   * Alternative for holders that never release the identity scalar (e.g. an
+   * agent): receives a copy of the envelope's age header and must return the
+   * 16-byte file key. The package copies the result; the callback may wipe
+   * its own buffer afterwards.
+   */
+  unwrapFileKey?: (ageHeader: Uint8Array) => Uint8Array;
   header: Uint8Array;
 }): FileEnvelopeState & { readonly kind: "decryption"; readonly metadata: Required<FileMetadata> };
 

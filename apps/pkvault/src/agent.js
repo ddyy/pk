@@ -142,6 +142,26 @@ function startAgent({ home, label, repoRoot = null, ttlMs = 12 * 3600 * 1000, br
           return { fk: fk.toString("base64"), label, recipient };
         });
       }
+      case "unseal-file": {
+        // Unwraps the 16-byte file key from a PKFILE1 envelope's age header
+        // (pkvault seal/unseal). Like op:"unseal", the scalar never leaves
+        // the agent — only the per-file key does.
+        const ageHeader = Buffer.from(String(msg.ageHeader ?? ""), "base64");
+        if (ageHeader.length === 0 || ageHeader.length > 256 * 1024)
+          throw err("E_AGENT_PROTO", "unseal-file needs ageHeader (base64, at most 256 KiB)");
+        return withUnlock(() => {
+          const shared = require("@pksuite/crypto");
+          let fileKey;
+          try {
+            fileKey = shared.ageHeader.open(new Uint8Array(ageHeader), new Uint8Array(scalar));
+          } catch (e) {
+            throw err(e.code ?? "E_ENVELOPE", e.message);
+          }
+          const reply = { fileKey: Buffer.from(fileKey).toString("base64"), label, recipient };
+          fileKey.fill(0);
+          return reply;
+        });
+      }
       case "status":
         return { unlocked: unlocked(), label, expiresAt: unlocked() ? expiresAt : null };
       case "lock":

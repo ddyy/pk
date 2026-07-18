@@ -194,6 +194,23 @@ internal copies are erased.
 Storage-specific identifiers and authorization capabilities are deliberately
 outside the envelope and MUST NOT be added as authenticated fields in v1.
 
+### 7.1 Single-file serialization
+
+When the envelope is stored as one local file (e.g. `pkvault seal`), the
+canonical layout is the header followed immediately by every chunk in index
+order, with no framing between chunks and no trailing bytes:
+
+```text
+header || chunk_0 || chunk_1 || ... || chunk_{chunk_count-1}
+```
+
+Chunk boundaries are fully derivable from the header geometry (each stored
+chunk is exactly `24 + expected_plaintext_length(i) + 16` bytes), so the
+file remains seekable without an index. Readers MUST reject trailing bytes
+after the final chunk. The RECOMMENDED file extension is `.pkfile`. This
+serialization adds no cryptographic surface: it is the §3–§5 envelope,
+concatenated.
+
 ## 8. Test requirements
 
 Published vectors cover identity encoding, age-header sealing, header bytes,

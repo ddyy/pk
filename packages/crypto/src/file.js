@@ -249,9 +249,17 @@ export function encryptChunk({ state, index, plaintext }) {
   return concat(nonce, ciphertext);
 }
 
-export function openFileEnvelope({ identity, header }) {
+export function openFileEnvelope({ identity, unwrapFileKey, header }) {
+  if ((identity === undefined) === (unwrapFileKey === undefined))
+    fail("E_INPUT", "provide exactly one of identity or unwrapFileKey");
   const parsed = parseEnvelopeHeader(header);
-  const fileKey = ageInternals.decryptAgeHeader(parsed.ageHeader, identity);
+  // unwrapFileKey supports holders that never release an identity scalar
+  // (e.g. the pkvault agent): it receives a COPY of the age header and must
+  // return the 16-byte file key. The package copies the result, so the
+  // caller may wipe its own buffer afterwards.
+  const fileKey = identity !== undefined
+    ? ageInternals.decryptAgeHeader(parsed.ageHeader, identity)
+    : new Uint8Array(bytes(unwrapFileKey(new Uint8Array(parsed.ageHeader)), 16, "unwrapped file key"));
   let retained = false;
   try {
     const metadataKey = deriveMetadataKey(fileKey, parsed.fileId);

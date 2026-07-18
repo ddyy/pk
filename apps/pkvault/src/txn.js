@@ -389,5 +389,5 @@ function cleanupStale(repoRoot, configuredTargets, { isTracked = defaultIsTracke
 module.exports = {
   TxnError, strictJsonParse, validateRelPath, validateAncestors,
   assertRegularFileOrAbsent, validateMarker, acquireLock, forceUnlock,
-  writeAllSync, writeFileAtomic, removeFileDurable, commitTxn, recover, cleanupStale,
+  writeAllSync, writeFileAtomic, removeFileDurable, commitTxn, recover, cleanupStale, fsyncDir,
 };

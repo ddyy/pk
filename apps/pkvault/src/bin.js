@@ -187,6 +187,10 @@ const USAGE = `pkvault — passkey-encrypted .env files for teams (https://pkvau
   remove <label> [--accept-exposure]
   status
   export [--to <path> --i-want-plaintext-on-disk]   # reverse adoption: stdout free, disk gated
+  seal <file> [--recipient <age1…>]… [--to <out>] [--name <n>] [--force]
+                             encrypt any file (PKFILE1). Defaults: in a repo →
+                             manifest recipients; otherwise → you only
+  unseal <file.pkfile> [--to <out>] [--force]       # decrypt; output name from sealed metadata
   unlock --force
 
 identity: passkey agent by default; PKVAULT_IDENTITY or PKVAULT_IDENTITY_FILE for machine/CI identities.`;
@@ -301,6 +305,17 @@ async function main() {
         const to = opt(args, "--to"), iWantPlaintextOnDisk = flag(args, "--i-want-plaintext-on-disk") === true;
         end(args, 0);
         return cli.exportPlain({ cwd, io, env, to, iWantPlaintextOnDisk });
+      }
+      case "seal": {
+        const to = opt(args, "--to"), name = opt(args, "--name"), force = flag(args, "--force") === true;
+        const recipients = optAll(args, "--recipient");
+        end(args, 1);
+        return cli.seal({ cwd, io, env, file: args[0], to, name, force, recipients });
+      }
+      case "unseal": {
+        const to = opt(args, "--to"), force = flag(args, "--force") === true;
+        end(args, 1);
+        return cli.unseal({ cwd, io, env, file: args[0], to, force });
       }
       case "unlock": {
         const force = flag(args, "--force") === true;

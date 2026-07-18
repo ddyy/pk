@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`pkvault seal <file>` / `pkvault unseal <file.pkfile>`**: encrypt any
+  file on disk to age recipients using the PKFILE1 envelope
+  (`@pksuite/crypto` 0.2.0, SPEC-FILE §7.1). Recipient defaults: explicit
+  `--recipient` flags → repo manifest → yourself; the chosen set is always
+  echoed. Streaming chunked I/O, atomic outputs, no-overwrite unless
+  `--force`. Unsealing resolves the per-file key through the agent
+  (`op:"unseal-file"`) — the identity scalar still never leaves the agent.
+
 ## 0.1.1 (pre-release)
 
 - **Security: the agent no longer releases the identity scalar.** The unix

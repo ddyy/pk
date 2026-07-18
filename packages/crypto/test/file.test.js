@@ -405,3 +405,36 @@ test("finalization detects missing chunks after an interrupted resume", () => {
   decryptChunk({ state: decryption, index: 0, ciphertext: ciphertext0 });
   throwsCode(() => finalizeEnvelope(decryption), "E_ENVELOPE_INCOMPLETE");
 });
+
+test("openFileEnvelope accepts an external unwrapFileKey instead of an identity", () => {
+  const identity = createRecipientIdentity();
+  const state = createFileEncryption({ recipient: identity.recipient, plaintextSize: 5, metadata: { name: "agent.bin" } });
+  const ciphertext = encryptChunk({ state, index: 0, plaintext: new Uint8Array([9, 8, 7, 6, 5]) });
+  finalizeEnvelope(state);
+
+  // exactly-one-of validation
+  throwsCode(() => openFileEnvelope({ header: state.header }), "E_INPUT");
+  throwsCode(() => openFileEnvelope({ identity: identity.identity, unwrapFileKey: () => new Uint8Array(16), header: state.header }), "E_INPUT");
+
+  // callback path: unwrap out-of-band (models the agent holding the scalar),
+  // and prove the package copies the key — the callback wipes its buffer.
+  let sawHeaderCopy = null;
+  const unwrapFileKey = (ageHeader) => {
+    sawHeaderCopy = ageHeader;
+    const fileKey = ageInternals.decryptAgeHeader(ageHeader, identity.identity);
+    const shared = new Uint8Array(fileKey);
+    fileKey.fill(0);
+    return shared;
+  };
+  const opened = openFileEnvelope({ unwrapFileKey, header: state.header });
+  sawHeaderCopy.fill(0); // mutating the copy must not affect the opened state
+  const plaintext = decryptChunk({ state: opened, index: 0, ciphertext });
+  assert.deepEqual(Array.from(plaintext), [9, 8, 7, 6, 5]);
+  finalizeEnvelope(opened);
+
+  // wrong-length key from the callback is rejected before use
+  assert.throws(
+    () => openFileEnvelope({ unwrapFileKey: () => new Uint8Array(32), header: state.header }),
+    (error) => /16 bytes/.test(error.message),
+  );
+});
