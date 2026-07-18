@@ -111,7 +111,7 @@ running `setup` for a new identity and being re-added to every vault.
 ## Development
 
 ```sh
-npm test
+pnpm --filter pkvault test
 ```
 
 ## License

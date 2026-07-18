@@ -1,0 +1,50 @@
+{
+  "schema": "pksuite-crypto-mobile-gate/v1",
+  "recordedAt": "2026-07-18",
+  "status": "pass",
+  "device": {
+    "manufacturer": "Google",
+    "model": "Pixel 8",
+    "os": "Android",
+    "osVersion": "16",
+    "browser": "Chrome",
+    "browserVersion": "150.0.0.0",
+    "browserVersionSource": "reduced user agent"
+  },
+  "fixture": {
+    "repositoryPath": "spec/test.dmg",
+    "sizeBytes": 78575566,
+    "mediaType": "application/x-apple-diskimage",
+    "chunkSizeBytes": 1048576
+  },
+  "runs": [
+    {
+      "mode": "foreground",
+      "startedAt": "2026-07-18T04:17:41.037Z",
+      "completedAt": "2026-07-18T04:17:49.580Z",
+      "encryptMilliseconds": 6214,
+      "decryptMilliseconds": 2210,
+      "decryptedBytes": 78575566,
+      "maxObservedHeapBytes": 10000000,
+      "success": true
+    },
+    {
+      "mode": "backgrounded-during-encryption",
+      "startedAt": "2026-07-18T04:19:24.224Z",
+      "completedAt": "2026-07-18T04:19:38.245Z",
+      "encryptMilliseconds": 11790,
+      "decryptMilliseconds": 2117,
+      "decryptedBytes": 78575566,
+      "maxObservedHeapBytes": 10000000,
+      "resumedWithoutReload": true,
+      "success": true
+    }
+  ],
+  "assessment": {
+    "byteCountMatched": true,
+    "foregroundCompleted": true,
+    "backgroundedRunCompleted": true,
+    "observedHeapStayedBelowFileSize": true,
+    "notes": "Chrome may quantize performance.memory. File content type does not affect PKFILE1 chunk encryption or browser Blob slicing."
+  }
+}

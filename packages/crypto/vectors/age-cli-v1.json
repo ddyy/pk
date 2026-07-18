@@ -1,0 +1,10 @@
+{
+  "note": "Frozen artifact written by the external age CLI, not by @pksuite/crypto.",
+  "writer": "v1.3.1",
+  "identity_verified_by": "age-keygen -y",
+  "identity": "AGE-SECRET-KEY-15ZS69GAY5KN2029F4246ETDW47CTRV4NKJ6MDDACHXATH09AH6LSSSLT45",
+  "recipient": "age1vpd8yhf2ft07avdznct7m43pcxm4j0hgek7yftrvf2mw97q96g7qz68n63",
+  "secret_key_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+  "plaintext_hex": "e7a4b0664dfbe5833fee83726b21e88a71f31dae26f118cb80a9874d11d2bc7f",
+  "ciphertext_sha256": "4328565985a6406b005a83fc29494b9099242ebdaebcdc4c562169da39efc50e"
+}

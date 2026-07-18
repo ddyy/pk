@@ -1,5 +1,9 @@
 node_modules/
 dist/
+!packages/crypto/dist/
+!packages/crypto/dist/**
+packages/crypto/test/mobile/runner.bundle.js
+packages/crypto/test/mobile/runner.bundle.js.LEGAL.txt
 .wrangler/
 .env
 .env.*

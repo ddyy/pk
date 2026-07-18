@@ -42,14 +42,29 @@ the same namespace so no future HKDF `info` string can collide with them.
 
 ### age spec internal (reserved — never reuse)
 
-Used inside the age implementation (`apps/pkvault/src/age.js`) exactly as the
-age v1 spec defines them. Not pk-owned; never derive pk keys with these.
+Used inside the age implementations (`apps/pkvault/src/age.js` and
+`packages/crypto/src/age.js`) exactly as the age v1 spec defines them. Not
+pk-owned; never derive pk keys with these.
 
 | `info` string | Defined by |
 |---|---|
 | `age-encryption.org/v1/X25519` | age v1 recipient stanza |
 | `header` | age v1 header HMAC key |
 | `payload` | age v1 payload key |
+
+### pksuite file envelope (0.1.0)
+
+Product-independent labels used by `@pksuite/crypto` and the `PKFILE1`
+envelope in `spec/SPEC-FILE.md`.
+
+| `info` string | KDF | IKM | Salt | Output | Source |
+|---|---|---|---|---|---|
+| `pksuite/file/metadata-key/v1` | HKDF-SHA256 | random 16-byte age file key | random 16-byte file id | 32-byte XChaCha20-Poly1305 metadata key | `packages/crypto/src/file.js` |
+| `pksuite/file/chunk-key/v1` | HKDF-SHA256 | random 16-byte age file key | file id (16 bytes) `\|\|` chunk index (u32be) | 32-byte XChaCha20-Poly1305 key for one chunk index | `packages/crypto/src/file.js` |
+
+AAD/domain labels reserved: `pksuite/file/metadata/v1` and
+`pksuite/file/chunk/v1`. They bind the versioned structural header and each
+chunk's geometry as specified in `SPEC-FILE.md`.
 
 ### pklinks (planned — reserve before M0 code)
 

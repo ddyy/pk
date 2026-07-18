@@ -1,6 +1,6 @@
 "use strict";
 // Identity-blob suite (SPEC-IDENTITY v1): PRF/recovery wraps, self-authentication,
-// recovery-burns-both semantics, parse/version errors. node:test, zero deps.
+// recovery-burns-both semantics and parse/version errors. Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");

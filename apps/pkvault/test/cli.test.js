@@ -1,7 +1,7 @@
 "use strict";
 // CLI integration suite: init → set/get/run → add (guard) → remove (rotation +
 // checklist + accepted-exposure marker) → status, plus non-interactive refusals
-// and interrupted-txn recovery on next mutation. node:test, zero deps.
+// and interrupted-txn recovery on next mutation. Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

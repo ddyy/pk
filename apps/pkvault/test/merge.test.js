@@ -1,6 +1,6 @@
 "use strict";
 // Merge suite: F3 disjoint, F4 rotated, F5 conflicts, F6 override boundary,
-// F12 case-fold (SPEC §§8, 11.4). node:test, zero deps.
+// F12 case-fold (SPEC §§8, 11.4). Uses node:test.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");

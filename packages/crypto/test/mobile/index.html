@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@pksuite/crypto mobile file test</title>
+<style>
+  body { font: 16px system-ui; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  button, input { font: inherit; margin: .5rem 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f4f4; padding: 1rem; }
+</style>
+<h1>PKFILE1 mobile test</h1>
+<p>Select a representative 50–100 MB file. Chunks are encrypted into IndexedDB, then read back and decrypted without retaining the whole file in JavaScript memory.</p>
+<input id="file" type="file">
+<label><input id="background" type="checkbox"> Verify background and resume after the first encrypted chunk</label>
+<button id="run">Run</button>
+<pre id="output">Waiting.</pre>
+<script type="module" src="./runner.bundle.js?v=background-gate-1"></script>
