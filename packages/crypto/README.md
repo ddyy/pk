@@ -47,6 +47,12 @@ for (let index = 0; index < decryption.chunkCount; index++) {
 finalizeEnvelope(decryption);
 ```
 
+When the identity scalar is held elsewhere (e.g. an agent process that
+never releases it), pass `unwrapFileKey` instead of `identity`: the
+callback receives a copy of the envelope's age header and returns the
+16-byte file key; the package copies the result, so the callback may wipe
+its own buffer.
+
 `finalizeEnvelope` best-effort overwrites the file key retained by its state
 and makes that state unusable. Call `disposeEnvelope(state)` on cancellation or
 any abandoned upload/decryption. JavaScript cannot guarantee erasure of engine

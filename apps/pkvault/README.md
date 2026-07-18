@@ -87,6 +87,27 @@ everywhere. The vault format, `init`, `get`, `run`, `add`/`remove`, and
 
 On POSIX systems, transaction files, renames, and containing directories are fsynced and failures are propagated. Node does not expose directory fsync on Windows, so Windows currently provides process-crash consistency but not the same power-loss durability guarantee.
 
+## Sealing arbitrary files
+
+`seal` and `unseal` encrypt any file on disk with the same identity that
+guards your vaults, using the PKFILE1 envelope from `@pksuite/crypto`
+(SPEC-FILE §7.1 single-file serialization, `.pkfile` extension):
+
+```sh
+pkvault seal dump.sql                  # outside a repo: sealed to YOU only
+pkvault seal report.pdf                # inside a repo: sealed to the manifest recipients
+pkvault seal notes.txt --recipient age1…   # ad-hoc recipients (repeatable)
+pkvault unseal dump.sql.pkfile         # output name comes from the sealed metadata
+```
+
+The recipient set used is always stated in the output — check it before
+sharing a sealed file. Sealing needs no unlock unless it defaults to you
+(it only uses public recipients); unsealing unlocks through the agent,
+which unwraps the per-file key without ever releasing your identity.
+Sealed files are snapshots: removing a recipient from a vault later does
+not re-protect files sealed while they were a recipient. Scope is
+deliberately narrow — single files, no folder sync, no watch modes.
+
 ## Editing and plaintext exposure
 
 `pkvault set` (stdin) is the strict path — no plaintext buffer ever hits

@@ -41,6 +41,6 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@pksuite/crypto": "0.1.0"
+    "@pksuite/crypto": "0.2.0"
   }
 }

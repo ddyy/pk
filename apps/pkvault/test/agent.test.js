@@ -210,3 +210,34 @@ test("end to end: sync CLI commands resolve identity through a real agent proces
     child.kill();
   }
 });
+
+test("end to end: unseal resolves the PKFILE1 file key through the agent (op unseal-file)", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pkvault-agent-"));
+  const ceremonies = { n: 0 };
+  const { recipient } = await setUpIdentity(home, ceremonies);
+
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pkvault-agent-pkfile-"));
+  const payload = crypto.randomBytes(150000);
+  fs.writeFileSync(path.join(cwd, "doc.bin"), payload);
+  const io = { out: () => {}, interactive: true, confirm: () => true, txnOpts: { isTracked: () => false } };
+  // sealing needs only the recipient — no unlock, write-only
+  cli.seal({ cwd, io, env: { PKVAULT_HOME: home }, file: "doc.bin", recipients: [recipient] });
+  assert.equal(ceremonies.n, 1, "sealing runs no ceremony");
+
+  const { spawn } = require("node:child_process");
+  const child = spawn(process.execPath, [path.join(__dirname, "../scripts/sim-agent.js"), home, "daniel"], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve, reject) => {
+    child.stdout.on("data", (d) => d.toString().includes("READY") && resolve());
+    child.on("exit", (c) => reject(new Error(`sim-agent exited ${c}`)));
+    setTimeout(() => reject(new Error("sim-agent never became ready")), 10000).unref();
+  });
+  const count = () => parseInt(fs.readFileSync(path.join(home, "ceremonies.count"), "utf8"), 10);
+  try {
+    fs.unlinkSync(path.join(cwd, "doc.bin"));
+    cli.unseal({ cwd, io, env: { PKVAULT_HOME: home }, file: "doc.bin.pkfile" });
+    assert.deepEqual(fs.readFileSync(path.join(cwd, "doc.bin")), payload);
+    assert.equal(count(), 1, "unseal triggered exactly one agent unlock ceremony");
+  } finally {
+    child.kill();
+  }
+});

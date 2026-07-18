@@ -634,9 +634,11 @@ function encryptChunk({ state, index, plaintext }) {
   record.seen.add(index);
   return concat(nonce, ciphertext);
 }
-function openFileEnvelope({ identity, header }) {
+function openFileEnvelope({ identity, unwrapFileKey, header }) {
+  if (identity === void 0 === (unwrapFileKey === void 0))
+    fail("E_INPUT", "provide exactly one of identity or unwrapFileKey");
   const parsed = parseEnvelopeHeader(header);
-  const fileKey = ageInternals.decryptAgeHeader(parsed.ageHeader, identity);
+  const fileKey = identity !== void 0 ? ageInternals.decryptAgeHeader(parsed.ageHeader, identity) : new Uint8Array(bytes(unwrapFileKey(new Uint8Array(parsed.ageHeader)), 16, "unwrapped file key"));
   let retained = false;
   try {
     const metadataKey = deriveMetadataKey(fileKey, parsed.fileId);

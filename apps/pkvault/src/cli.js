@@ -203,6 +203,12 @@ function resolveIdentity(env = process.env) {
           if (reply?.code === "E_UNSEAL") throw new Error("ENVELOPE_NO_MATCH");
           throw err("E_NO_IDENTITY", `agent: ${reply?.message ?? reply?.code ?? "bad agent reply"}`);
         },
+        unsealFile(ageHeader) {
+          const reply = ask({ op: "unseal-file", ageHeader: Buffer.from(ageHeader).toString("base64") });
+          if (reply?.ok) return Buffer.from(reply.fileKey, "base64");
+          if (reply?.code) throw err(reply.code, reply.message ?? reply.code);
+          throw err("E_NO_IDENTITY", "agent: bad agent reply");
+        },
       };
     if (first?.code && first.code !== "E_AGENT_UNAVAILABLE")
       throw err("E_NO_IDENTITY", `agent: ${first.message ?? first.code}`);
@@ -1006,9 +1012,191 @@ async function ceremonyUnlock({ label, cwd = null, home = defaultHome(), bridgeO
   return r.scalar;
 }
 
+// --- seal / unseal: PKFILE1 single files (SPEC-FILE §7.1) --------------------
+// Works anywhere on disk: a pkvault repo only upgrades the default recipient
+// set from "you" to the manifest. Sealing needs no unlock unless self-sealing.
+const pkfile = require("@pksuite/crypto");
+const PKFILE_EXT = ".pkfile";
+const PKFILE_PRELUDE = 12; // 8-byte magic + u32 header body length
+const PKFILE_MAX_HEADER = 1024 * 1024;
+
+function identityRecipient(env) {
+  const id = resolveIdentity(env);
+  return id.agent === true ? id.recipient : agelib.encodeRecipient(agelib.publicFromScalar(id));
+}
+
+function sealRecipientSet({ cwd, recipients, env }) {
+  if (recipients.length > 0) {
+    for (const r of recipients) pkfile.parseRecipient(r); // fail early, named
+    return { list: recipients, source: `${recipients.length} recipient(s) from --recipient` };
+  }
+  let root = null;
+  try { root = findRoot(cwd); } catch (e) { if (e.code !== "E_NOT_INITIALIZED") throw e; }
+  if (root) {
+    const manifest = loadManifest(root);
+    if (manifest.length > 0)
+      return { list: manifest.map((r) => r.recipient), source: `${manifest.length} manifest recipient(s): ${manifest.map((r) => r.label).join(", ")}` };
+  }
+  return { list: [identityRecipient(env)], source: "you only" };
+}
+
+// String equality cannot identify the same file on case-insensitive
+// filesystems (macOS default) or through hard links — compare device/inode
+// of the opened input against any existing destination instead. Refused even
+// with --force: replacing the plaintext input with its own envelope (or a
+// sealed file with its own plaintext) is unrecoverable.
+function assertDistinctFile(inFd, outAbs) {
+  let outStat = null;
+  try { outStat = fs.statSync(outAbs); } catch { return; }
+  const inStat = fs.fstatSync(inFd);
+  if (outStat.dev === inStat.dev && outStat.ino === inStat.ino)
+    throw err("E_PATH_RESERVED", "output must differ from the input file");
+}
+
+// Streamed atomic write: temp in the destination directory, wx (no clobber of
+// a concurrent temp), full writes, fsync, then install. Without --force the
+// install is link(2), which fails EEXIST instead of replacing a destination
+// created by another process after the precheck; --force installs by rename.
+// The destination directory is fsynced so the install survives power loss.
+function withAtomicOutput(outAbs, force, writer) {
+  txn.assertRegularFileOrAbsent(outAbs);
+  if (!force && fs.existsSync(outAbs)) throw err("E_EXISTS", `${outAbs} exists — pass --force to overwrite`);
+  const tmp = `${outAbs}.pkvault-tmp-${process.pid}`;
+  const fd = fs.openSync(tmp, "wx", 0o600);
+  let installed = false;
+  try {
+    writer((bytes) => txn.writeAllSync(fd, bytes));
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    if (force) {
+      fs.renameSync(tmp, outAbs);
+    } else {
+      try {
+        fs.linkSync(tmp, outAbs);
+      } catch (e) {
+        if (e.code === "EEXIST") throw err("E_EXISTS", `${outAbs} exists — pass --force to overwrite`);
+        throw e;
+      }
+      fs.unlinkSync(tmp);
+    }
+    installed = true;
+    txn.fsyncDir(path.dirname(outAbs));
+  } finally {
+    if (!installed) {
+      try { fs.closeSync(fd); } catch { /* already closed */ }
+      try { fs.unlinkSync(tmp); } catch { /* never created or already installed */ }
+    }
+  }
+}
+
+function chunkPlaintextLength(state, index) {
+  if (state.plaintextSize === 0) return 0;
+  return index === state.chunkCount - 1 ? state.plaintextSize - state.chunkSize * index : state.chunkSize;
+}
+
+function seal({ cwd, io, file, to = null, recipients = [], name = null, force = false, env }) {
+  const inAbs = path.resolve(cwd, file);
+  txn.assertRegularFileOrAbsent(inAbs);
+  if (!fs.existsSync(inAbs)) throw err("E_NO_INPUT", `no such file: ${inAbs}`);
+  const { list, source } = sealRecipientSet({ cwd, recipients, env });
+  const outAbs = to ? path.resolve(cwd, to) : `${inAbs}${PKFILE_EXT}`;
+  // Open FIRST: geometry comes from fstat of the opened descriptor (no
+  // stat/open race), and the crypto state is created inside the cleanup
+  // scope so its file key is disposed on EVERY failure path.
+  const fd = fs.openSync(inAbs, "r");
+  let state = null;
+  let sealed = false;
+  try {
+    const stat = fs.fstatSync(fd);
+    const lastModified = Number.isSafeInteger(Math.floor(stat.mtimeMs)) && stat.mtimeMs >= 0 ? Math.floor(stat.mtimeMs) : null;
+    state = pkfile.createFileEncryption({
+      recipients: list,
+      plaintextSize: stat.size,
+      metadata: { name: name ?? path.basename(inAbs), lastModified },
+    });
+    assertDistinctFile(fd, outAbs);
+    withAtomicOutput(outAbs, force, (write) => {
+      write(state.header);
+      for (let index = 0; index < state.chunkCount; index++) {
+        const plaintext = Buffer.alloc(chunkPlaintextLength(state, index));
+        const got = fs.readSync(fd, plaintext, 0, plaintext.length, null);
+        if (got !== plaintext.length) throw err("E_INPUT_CHANGED", "input file shrank while sealing");
+        write(pkfile.encryptChunk({ state, index, plaintext: new Uint8Array(plaintext.buffer, plaintext.byteOffset, plaintext.length) }));
+        plaintext.fill(0);
+      }
+      const extra = fs.readSync(fd, Buffer.alloc(1), 0, 1, null);
+      if (extra !== 0) throw err("E_INPUT_CHANGED", "input file grew while sealing");
+      pkfile.finalizeEnvelope(state); // every chunk authenticated before the install commits
+    });
+    sealed = true;
+  } finally {
+    // dispose BEFORE close so a close error can never skip key disposal;
+    // failure to close a read-only descriptor risks nothing
+    if (!sealed && state) {
+      try { pkfile.disposeEnvelope(state); } catch { /* already finalized or disposed */ }
+    }
+    try { fs.closeSync(fd); } catch { /* read-only fd */ }
+  }
+  io.out(`sealed ${path.basename(inAbs)} → ${outAbs} (${source})`);
+}
+
+function unseal({ cwd, io, file, to = null, force = false, env }) {
+  const inAbs = path.resolve(cwd, file);
+  txn.assertRegularFileOrAbsent(inAbs);
+  if (!fs.existsSync(inAbs)) throw err("E_NO_INPUT", `no such file: ${inAbs}`);
+  const fd = fs.openSync(inAbs, "r");
+  try {
+    const prelude = Buffer.alloc(PKFILE_PRELUDE);
+    if (fs.readSync(fd, prelude, 0, PKFILE_PRELUDE, 0) !== PKFILE_PRELUDE)
+      throw err("E_ENVELOPE_PARSE", "not a PKFILE1 file (truncated prelude)");
+    const bodyLength = prelude.readUInt32BE(8);
+    if (bodyLength > PKFILE_MAX_HEADER) throw err("E_ENVELOPE_PARSE", "file envelope header is too large");
+    const header = Buffer.alloc(PKFILE_PRELUDE + bodyLength);
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length)
+      throw err("E_ENVELOPE_PARSE", "not a PKFILE1 file (truncated header)");
+    const id = resolveIdentity(env);
+    const state = pkfile.openFileEnvelope(
+      id.agent === true
+        ? { unwrapFileKey: (ageHeader) => id.unsealFile(ageHeader), header: new Uint8Array(header) }
+        : { identity: new Uint8Array(id), header: new Uint8Array(header) },
+    );
+    const outAbs = to ? path.resolve(cwd, to) : path.join(path.dirname(inAbs), state.metadata.name);
+    let offset = header.length;
+    let unsealed = false;
+    try {
+      assertDistinctFile(fd, outAbs);
+      withAtomicOutput(outAbs, force, (write) => {
+        for (let index = 0; index < state.chunkCount; index++) {
+          const length = 24 + chunkPlaintextLength(state, index) + 16;
+          const ciphertext = Buffer.alloc(length);
+          if (fs.readSync(fd, ciphertext, 0, length, offset) !== length)
+            throw err("E_ENVELOPE_PARSE", `truncated chunk ${index}`);
+          offset += length;
+          const plaintext = pkfile.decryptChunk({ state, index, ciphertext: new Uint8Array(ciphertext.buffer, ciphertext.byteOffset, length) });
+          write(plaintext);
+          plaintext.fill(0);
+        }
+        if (fs.readSync(fd, Buffer.alloc(1), 0, 1, offset) !== 0)
+          throw err("E_ENVELOPE_PARSE", "trailing bytes after the final chunk");
+        pkfile.finalizeEnvelope(state); // every chunk authenticated before the install commits
+      });
+      unsealed = true;
+    } finally {
+      if (!unsealed) {
+        try { pkfile.disposeEnvelope(state); } catch { /* already finalized or disposed */ }
+      }
+    }
+    io.out(`unsealed → ${outAbs}`);
+  } finally {
+    // disposal already ran in the inner finally; a read-only close error
+    // must not turn a completed unseal into a reported failure
+    try { fs.closeSync(fd); } catch { /* read-only fd */ }
+  }
+}
+
 module.exports = {
   CliError, findRoot, init, get, set, run, classify, add, remove, status,
   exportPlain, localInit, unlockForce, fingerprint, resolveIdentity,
   setup, recover, ceremonyUnlock, labelOrDefault, setDefaultLabel, readDefaultLabel,
-  setDefaultRpId, readDefaultRpId, rpIdOrDefault, edit,
+  setDefaultRpId, readDefaultRpId, rpIdOrDefault, edit, seal, unseal,
 };
