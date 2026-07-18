@@ -1,8 +1,9 @@
 # `@pksuite/crypto`
 
 Browser and Node cryptographic primitives shared by the pk suite. Version
-0.1.0 provides canonical age/X25519 identities and the streaming `PKFILE1`
-file envelope. It has no workflow, storage-provider, or network concepts.
+0.3.0 provides canonical age/X25519 identities, the streaming `PKFILE1` file
+envelope, and strict parsing/PRF unwrapping for pkvault identity blobs. It has
+no workflow, storage-provider, or network concepts.
 The ESM browser entry is intended for an application bundler. Its declared
 `@noble/*` dependencies remain external in both ESM and CommonJS artifacts so
 consumer lockfile updates change the code that actually executes.
@@ -78,3 +79,11 @@ The mobile release gate is recorded under `test/mobile/reports/` for Android
 Chrome and iOS Safari. Both devices completed foreground and background-resume
 runs with matching byte counts. Safari does not expose `performance.memory`;
 the harness records that measurement as unavailable.
+
+`parseWrappedIdentity()` exposes the public PRF-wrap parameters required to
+request a WebAuthn PRF assertion. `unwrapWrappedIdentityWithPrf()` accepts the
+blob, credential id, and 32-byte PRF result, authenticates the AES-GCM wrap,
+and verifies that the recovered X25519 secret reproduces the blob recipient.
+It returns an owned `secretKey` byte array; callers must overwrite it when the
+unlock session ends. WebAuthn ceremony and RP-origin policy remain application
+responsibilities rather than package concerns.

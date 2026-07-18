@@ -18,3 +18,4 @@ export {
   finalizeEnvelope,
   openFileEnvelope,
 } from "./file.js";
+export { parseWrappedIdentity, unwrapWrappedIdentityWithPrf } from "./identity.js";

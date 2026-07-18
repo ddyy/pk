@@ -41,6 +41,44 @@ export function parseRecipient(recipient: string): Uint8Array;
 export function publicKeyFromSecretKey(secretKey: Uint8Array): Uint8Array;
 export function recipientFromIdentity(identity: string): string;
 
+export interface PrfIdentityWrap {
+  readonly type: "prf";
+  readonly credentialId: Uint8Array;
+  readonly rpId: string;
+  readonly prfSalt: Uint8Array;
+  readonly nonce: Uint8Array;
+  readonly ciphertext: Uint8Array;
+}
+
+export interface RecoveryIdentityWrap {
+  readonly type: "recovery";
+  readonly scryptSalt: Uint8Array;
+  readonly logN: number;
+  readonly nonce: Uint8Array;
+  readonly ciphertext: Uint8Array;
+}
+
+export interface UnknownIdentityWrap {
+  readonly type: "unknown";
+  readonly wrapType: string;
+  readonly raw: string;
+}
+
+export interface WrappedIdentity {
+  readonly version: 1;
+  readonly label: string;
+  readonly recipient: string;
+  readonly publicKey: Uint8Array;
+  readonly wraps: Array<PrfIdentityWrap | RecoveryIdentityWrap | UnknownIdentityWrap>;
+}
+
+export function parseWrappedIdentity(blob: Uint8Array): WrappedIdentity;
+export function unwrapWrappedIdentityWithPrf(options: {
+  blob: Uint8Array;
+  credentialId: Uint8Array;
+  prfOutput: Uint8Array;
+}): { readonly version: 1; readonly label: string; readonly recipient: string; readonly secretKey: Uint8Array };
+
 export const ageHeader: Readonly<{
   seal(fileKey: Uint8Array, recipients: Array<string | Uint8Array>): Uint8Array;
   /** The caller owns the returned secret key bytes and should overwrite them after use. */
