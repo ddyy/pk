@@ -14,7 +14,7 @@ Requires Node.js 18 or newer. Install the current pre-release globally and
 confirm the CLI is available:
 
 ```sh
-npm install --global pkvault@0.2.0
+npm install --global pkvault
 pkvault --help
 ```
 
