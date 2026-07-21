@@ -1,7 +1,7 @@
 # `@pksuite/crypto`
 
 Browser and Node cryptographic primitives shared by the pk suite. Version
-0.3.0 provides canonical age/X25519 identities, the streaming `PKFILE1` file
+0.3.1 provides canonical age/X25519 identities, the streaming `PKFILE1` file
 envelope, and strict parsing/PRF unwrapping for pkvault identity blobs. It has
 no workflow, storage-provider, or network concepts.
 The ESM browser entry is intended for an application bundler. Its declared
@@ -53,6 +53,12 @@ never releases it), pass `unwrapFileKey` instead of `identity`: the
 callback receives a copy of the envelope's age header and returns the
 16-byte file key; the package copies the result, so the callback may wipe
 its own buffer.
+
+Browser bridges and other asynchronous holders can call
+`extractFileEnvelopeAgeHeader(header)` first, batch those detached public age
+headers through their external unwrap protocol, and then provide the resulting
+file keys synchronously through `unwrapFileKey`. The extractor strictly parses
+the complete PKFILE1 header; consumers do not need a second envelope parser.
 
 `finalizeEnvelope` best-effort overwrites the file key retained by its state
 and makes that state unusable. Call `disposeEnvelope(state)` on cancellation or
