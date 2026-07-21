@@ -10,6 +10,7 @@ import {
   decryptChunk,
   disposeEnvelope,
   encryptChunk,
+  extractFileEnvelopeAgeHeader,
   finalizeEnvelope,
   openFileEnvelope,
   ageHeader,
@@ -437,4 +438,30 @@ test("openFileEnvelope accepts an external unwrapFileKey instead of an identity"
     () => openFileEnvelope({ unwrapFileKey: () => new Uint8Array(32), header: state.header }),
     (error) => /16 bytes/.test(error.message),
   );
+});
+
+test("file envelope age-header extraction is strict and detached for asynchronous holders", () => {
+  const identity = createRecipientIdentity();
+  const state = createFileEncryption({ recipient: identity.recipient, plaintextSize: 0, metadata: { name: "bridge.bin" } });
+  const ciphertext = encryptChunk({ state, index: 0, plaintext: new Uint8Array() });
+  finalizeEnvelope(state);
+
+  const callerHeader = new Uint8Array(state.header);
+  const extracted = extractFileEnvelopeAgeHeader(callerHeader);
+  const expected = new Uint8Array(extracted);
+  callerHeader.fill(0);
+  assert.deepEqual(extracted, expected, "result must not alias the caller's header buffer");
+
+  const opened = openFileEnvelope({
+    header: state.header,
+    unwrapFileKey: (received) => {
+      assert.deepEqual(received, expected, "extraction must match the callback's canonical age header");
+      return ageInternals.decryptAgeHeader(received, identity.identity);
+    },
+  });
+  decryptChunk({ state: opened, index: 0, ciphertext });
+  finalizeEnvelope(opened);
+
+  throwsCode(() => extractFileEnvelopeAgeHeader(state.header.subarray(0, state.header.length - 1)), "E_ENVELOPE_PARSE");
+  assert.equal(typeof cjs.extractFileEnvelopeAgeHeader, "function");
 });

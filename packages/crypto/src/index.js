@@ -15,6 +15,7 @@ export {
   decryptChunk,
   disposeEnvelope,
   encryptChunk,
+  extractFileEnvelopeAgeHeader,
   finalizeEnvelope,
   openFileEnvelope,
 } from "./file.js";

@@ -99,6 +99,13 @@ export function encryptChunk(options: {
   plaintext: Uint8Array;
 }): Uint8Array;
 
+/**
+ * Strictly parses a complete PKFILE1 header and returns a detached copy of its
+ * public age recipient header. This supports asynchronous or batched external
+ * file-key holders without duplicating the PKFILE1 parser.
+ */
+export function extractFileEnvelopeAgeHeader(header: Uint8Array): Uint8Array;
+
 export function openFileEnvelope(options: {
   /** age identity string or 32-byte X25519 scalar. Provide exactly one of identity or unwrapFileKey. */
   identity?: string | Uint8Array;

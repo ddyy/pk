@@ -27,6 +27,7 @@ __export(index_exports, {
   decryptChunk: () => decryptChunk,
   disposeEnvelope: () => disposeEnvelope,
   encryptChunk: () => encryptChunk,
+  extractFileEnvelopeAgeHeader: () => extractFileEnvelopeAgeHeader,
   finalizeEnvelope: () => finalizeEnvelope,
   formatIdentity: () => formatIdentity,
   formatRecipient: () => formatRecipient,
@@ -659,6 +660,10 @@ function createFileEncryptionImpl({ recipient, recipients, metadata, plaintextSi
 function createFileEncryption(options) {
   return createFileEncryptionImpl(options, import_utils2.randomBytes);
 }
+function extractFileEnvelopeAgeHeader(header) {
+  const parsed = parseEnvelopeHeader(header);
+  return new Uint8Array(parsed.ageHeader);
+}
 function encryptChunk({ state, index, plaintext }) {
   const record = encryptionStates.get(state);
   if (!record) fail("E_STATE", "state is not a file-encryption state");
@@ -877,6 +882,7 @@ function unwrapWrappedIdentityWithPrf({ blob, credentialId, prfOutput }) {
   decryptChunk,
   disposeEnvelope,
   encryptChunk,
+  extractFileEnvelopeAgeHeader,
   finalizeEnvelope,
   formatIdentity,
   formatRecipient,

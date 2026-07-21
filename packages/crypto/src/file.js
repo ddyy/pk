@@ -234,6 +234,11 @@ export function createFileEncryption(options) {
   return createFileEncryptionImpl(options, randomBytes);
 }
 
+export function extractFileEnvelopeAgeHeader(header) {
+  const parsed = parseEnvelopeHeader(header);
+  return new Uint8Array(parsed.ageHeader);
+}
+
 export function encryptChunk({ state, index, plaintext }) {
   const record = encryptionStates.get(state);
   if (!record) fail("E_STATE", "state is not a file-encryption state");

@@ -617,6 +617,10 @@ function createFileEncryptionImpl({ recipient, recipients, metadata, plaintextSi
 function createFileEncryption(options) {
   return createFileEncryptionImpl(options, randomBytes2);
 }
+function extractFileEnvelopeAgeHeader(header) {
+  const parsed = parseEnvelopeHeader(header);
+  return new Uint8Array(parsed.ageHeader);
+}
 function encryptChunk({ state, index, plaintext }) {
   const record = encryptionStates.get(state);
   if (!record) fail("E_STATE", "state is not a file-encryption state");
@@ -834,6 +838,7 @@ export {
   decryptChunk,
   disposeEnvelope,
   encryptChunk,
+  extractFileEnvelopeAgeHeader,
   finalizeEnvelope,
   formatIdentity,
   formatRecipient,
