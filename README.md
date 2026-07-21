@@ -53,6 +53,6 @@ live in [`spec/research`](spec/research).
 
 ## Releases
 
-Per-product tags: `pkvault-v0.1.1`, … Release pages carry the digests for
+Per-product tags follow `pkvault-vX.Y.Z`. Release pages carry the digests for
 that product's verifiable pages. Releases prior to the monorepo move remain
 valid at the archived original repos.
