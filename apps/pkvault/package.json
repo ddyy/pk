@@ -1,6 +1,6 @@
 {
   "name": "pkvault",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Passkey-encrypted .env files for teams.",
   "bin": {
     "pkvault": "cli.js"
@@ -28,6 +28,10 @@
     "directory": "apps/pkvault"
   },
   "homepage": "https://pkvault.dev",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "keywords": [
     "env",
     "dotenv",

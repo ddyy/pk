@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 (pre-release) — 2026-07-21
+
 - **`pkvault seal <file>` / `pkvault unseal <file.pkfile>`**: encrypt any
   file on disk to age recipients using the PKFILE1 envelope
   (`@pksuite/crypto` 0.2.0, SPEC-FILE §7.1). Recipient defaults: explicit
