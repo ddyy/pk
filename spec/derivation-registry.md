@@ -27,7 +27,7 @@ two different keys derived with the same `(IKM, salt, info)` are the same key.
 |---|---|---|---|---|---|
 | `pkvault/vek/v1` | HKDF-SHA256 | file key | fileId (12 bytes) | 32-byte vault encryption key | `apps/pkvault/src/format.js` |
 | `pkvault/mac/v1` | HKDF-SHA256 | file key | fileId (12 bytes) | 32-byte MAC key | `apps/pkvault/src/format.js` |
-| `pkvault/kek/prf/v1` | HKDF-SHA256 | passkey PRF output (32 bytes) | recipient pubkey (32 bytes) | 32-byte KEK wrapping the identity | `apps/pkvault/src/identity.js`, `SPEC-IDENTITY.md` |
+| `pkvault/kek/prf/v1` | HKDF-SHA256 | passkey PRF output (32 bytes) | recipient pubkey (32 bytes) | 32-byte KEK wrapping the identity | `apps/pkvault/src/identity.js`, `packages/crypto/src/identity.js`, `SPEC-IDENTITY.md` |
 | `pkvault/bridge/v1` | HKDF-SHA256 | ECDH(P-256) shared secret | bridge code (utf8) | 32-byte AES-256-GCM key for the unlock bridge | `apps/pkvault/src/bridge.js`, `web/index.html` |
 
 ### pkvault AAD / domain-separation labels (not HKDF, still reserved)
@@ -37,7 +37,7 @@ the same namespace so no future HKDF `info` string can collide with them.
 
 | Label | Used as | Source |
 |---|---|---|
-| `pkvault/identity/v1` | AAD for identity-blob wraps (`label \|\| 0x00 \|\| recipientPub \|\| type`) | `apps/pkvault/src/identity.js` |
+| `pkvault/identity/v1` | AAD for identity-blob wraps (`"pkvault/identity/v1" \|\| 0x00 \|\| recipientPub \|\| type`) | `apps/pkvault/src/identity.js`, `packages/crypto/src/identity.js` |
 | `pkvault/value/v1` | AAD for encrypted values (`label \|\| 0x00 \|\| fileId \|\| len \|\| name`) | `apps/pkvault/src/format.js` |
 
 ### age spec internal (reserved — never reuse)
