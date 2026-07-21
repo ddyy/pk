@@ -1,0 +1,43 @@
+# Publishes pkvault to npm via OIDC trusted publishing when a pkvault-v* tag
+# is pushed. No npm token is stored: npmjs.com must list this repository and
+# workflow as the package's Trusted Publisher (package Settings → Trusted
+# Publisher → GitHub Actions → repository ddyy/pk, workflow
+# release-pkvault.yml).
+name: Release pkvault
+on:
+  push:
+    tags: ["pkvault-v*"]
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for npm trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: git diff --exit-code -- packages/crypto/dist
+      - run: pnpm test
+      - name: Verify tag matches package version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#pkvault-v}"
+          PKG_VERSION="$(node -p "require('./apps/pkvault/package.json').version")"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "tag $TAG_VERSION does not match package.json $PKG_VERSION" >&2
+            exit 1
+          fi
+      # OIDC trusted publishing requires npm >= 11.5.1; runners ship older.
+      - run: npm install -g npm@latest
+      - run: npm publish
+        working-directory: apps/pkvault

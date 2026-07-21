@@ -6,7 +6,7 @@ Your environment file lives in Git as an authenticated, age-compatible encrypted
 
 ## Status
 
-Pre-release (0.1.0) and under active development. The v1 wire format is frozen and the implementation includes setup/recovery ceremonies, the daily-unlock agent, repository identity blobs, recipient workflows, personal layers, and crash-consistent writes. Three-way merge repair is implemented at the format layer; the git merge-driver integration that exposes it on the command line is not yet wired.
+Pre-release (0.2.0) and under active development. The v1 wire format is frozen and the implementation includes setup/recovery ceremonies, the daily-unlock agent, repository identity blobs, recipient workflows, personal layers, arbitrary-file seal/unseal, and crash-consistent writes. Three-way merge repair is implemented at the format layer; the git merge-driver integration that exposes it on the command line is not yet wired.
 
 ## Basic flow
 
